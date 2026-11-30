@@ -1,0 +1,502 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contractVersion": "1.0.0",
+  "studioVersion": "2.4.0",
+  "mcpProtocolVersion": "2025-06-18",
+  "server": {
+    "name": "dayz-mod-studio",
+    "version": "2.4.0",
+    "transport": [
+      "stdio"
+    ],
+    "safety": {
+      "defaultNoPublish": true,
+      "publicationRequiresApproval": true,
+      "destructiveTools": [
+        "studio_rollback",
+        "studio_deploy_remote",
+        "studio_publish_workshop",
+        "studio_server"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "studio_contract",
+      "description": "Return the DayZ Mod Studio contract: version, commands, capabilities, error codes and MCP tools.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--json",
+        "contract"
+      ]
+    },
+    {
+      "name": "studio_status",
+      "description": "Read project readiness, selected build and latest operation evidence.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "status"
+      ]
+    },
+    {
+      "name": "studio_doctor",
+      "description": "Diagnose the Studio environment, tools, paths and project without changing files.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "strict": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "doctor"
+      ]
+    },
+    {
+      "name": "studio_validate_mod",
+      "description": "Validate config.cpp structure, classes, dependencies and resource paths. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "strict": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "validate"
+      ]
+    },
+    {
+      "name": "studio_build",
+      "description": "Build, sign and verify a package. Does not install, test or publish.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "build"
+      ]
+    },
+    {
+      "name": "studio_update",
+      "description": "Build, install and run a local server readiness test. Publication is vetoed by default.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "noPublish": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--no-publish",
+        "--json",
+        "update"
+      ]
+    },
+    {
+      "name": "studio_deploy_local",
+      "description": "Install the last built package locally.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "deploy"
+      ]
+    },
+    {
+      "name": "studio_launch",
+      "description": "Start the locally installed package and optionally the DayZ client.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "launch"
+      ]
+    },
+    {
+      "name": "studio_rollback",
+      "description": "Restore the previous local installation.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "rollback"
+      ]
+    },
+    {
+      "name": "studio_publish_workshop",
+      "description": "Publish the verified package. Requires explicit user approval; --no-publish is incompatible.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "approval"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "publish"
+      ]
+    },
+    {
+      "name": "studio_deploy_remote",
+      "description": "Deploy the selected verified build to the configured Linux server.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "buildId": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "remote"
+      ]
+    },
+    {
+      "name": "studio_server",
+      "description": "Read status or safely stop the local test server owned by this Studio.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "operation"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "status",
+              "stop",
+              "force-stop"
+            ]
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "server"
+      ]
+    },
+    {
+      "name": "studio_logs",
+      "description": "List or read operation logs. Read-only and bounded.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--project",
+        "{project}",
+        "--json",
+        "logs"
+      ]
+    },
+    {
+      "name": "studio_convert_textures",
+      "description": "Convert 1-100 images to PAA or PAA to PNG.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "output": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--json",
+        "textures"
+      ]
+    },
+    {
+      "name": "studio_export_model",
+      "description": "Export a textured GLB to visual P3D LODs using Blender.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "cli": [
+        "--json",
+        "model",
+        "export"
+      ]
+    },
+    {
+      "name": "studio_validate_model",
+      "description": "Structurally validate a P3D model and report LODs, textures and issues.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "cli": [
+        "--json",
+        "model",
+        "validate"
+      ]
+    }
+  ]
+}

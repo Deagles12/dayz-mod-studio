@@ -52,7 +52,8 @@ try {
     $copyTarget = Join-Path $copyRoot 'dayz-mod-studio'
     Assert-True (Test-Path -LiteralPath (Join-Path $copyTarget 'SKILL.md')) 'copy install did not create SKILL.md'
     Assert-True (Test-Path -LiteralPath (Join-Path $copyTarget '.dayz-mod-studio-skill')) 'copy marker missing'
-    Assert-True ((Get-ChildItem -LiteralPath $copyRoot -Directory | Where-Object Name -like 'dayz-mod-studio*').Count -eq 11) 'expected 11 copied skills'
+    Assert-True ((Get-ChildItem -LiteralPath $copyRoot -Directory | Where-Object Name -like 'dayz-mod-studio*').Count -eq 16) 'expected 16 copied skills'
+    Assert-True (Test-Path -LiteralPath (Join-Path $copyRoot '_shared\studio-facts.md')) 'shared facts were not installed'
     Invoke-Installer 'update.ps1' @{ Agents = 'codex'; Scope = 'project'; ProjectPath = $copyProject }
     Invoke-Installer 'uninstall.ps1' @{ Agents = 'codex'; Scope = 'project'; ProjectPath = $copyProject }
     Assert-True (-not (Test-Path -LiteralPath $copyTarget)) 'copy uninstall left the target'

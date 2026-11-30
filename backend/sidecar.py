@@ -17,6 +17,7 @@ from test_workflow import MACHINE, TestPipeline
 from quick_build import QuickPipeline
 
 from model_export import export_model, read_glb
+from model_validation import validate_model
 from p3d_preview import preview_p3d
 from texture_export import convert_textures
 from export_folders import can_reveal, install_directory, output_folder
@@ -24,6 +25,8 @@ from locale_studio import set_language, tr
 from pipeline import (STORE, Pipeline, addon_info, addon_options, defaults, detect_installs, discover, lines,
                       load, operation_lock, require, required_addons, save)
 from remote import LinuxDayZ, select_build
+from errors import StudioError, classify, error_event, flat, get_stage, set_stage
+from version import CONTRACT_VERSION, STUDIO_VERSION
 
 
 def stop_server(pid):
@@ -464,6 +467,15 @@ def operate(root, request, emit, report_only=False):
     if action not in ('quick', 'build', 'test', 'deploy', 'launch', 'retry', 'rollback', 'publish', 'retry-publish',
                       'remote', 'remote-check', 'create-workshop'):
         raise ValueError(action)
+    no_publish = bool(request.get('noPublish'))
+    set_stage('publish' if action in ('publish', 'retry-publish', 'create-workshop') else 'project')
+    if no_publish and action in ('publish', 'retry-publish', 'create-workshop'):
+        raise StudioError(
+            'PUBLICATION_BLOCKED',
+            tr('Публікацію заблоковано параметром --no-publish.',
+               'Publication is blocked by --no-publish.'),
+            stage='publish',
+        )
     settings = request.get('settings')
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     file = state(root) / 'logs' / (stamp + '.log')
@@ -471,7 +483,8 @@ def operate(root, request, emit, report_only=False):
     started = time.monotonic()
     report = dict(action=action, date=datetime.now().isoformat(), phase=0, status='failed',
                   warnings=0, built=False, signed=False, installed=False, serverReady=False,
-                  clientLaunched=False, connected=False, updated=[], files=[], log=str(file))
+                  clientLaunched=False, connected=False, updated=[], files=[], log=str(file),
+                  noPublish=no_publish, stage=get_stage())
 
     def log(message):
         text = str(message)
@@ -483,6 +496,10 @@ def operate(root, request, emit, report_only=False):
 
     def progress(stage, label):
         report['phase'] = stage
+        stage_name = {0: 'settings', 1: 'build', 2: 'sign', 3: 'install',
+                      4: 'test', 5: 'client'}.get(stage, 'internal')
+        report['stage'] = stage_name
+        set_stage(stage_name)
         emit('progress', stage=stage, label=label)
 
     with operation_lock():
@@ -508,7 +525,10 @@ def operate(root, request, emit, report_only=False):
             retry = load_checkpoint(pipeline.state, 'retry.json', (
                 'Немає перерваного оновлення. Запусти update.', 'There is no interrupted update. Run update.')) if action == 'retry' else None
             publish_automatically = bool(settings.get('publish_workshop') and (
-                action == 'test' or (retry and retry.get('publishAfter'))))
+                action == 'test' or (retry and retry.get('publishAfter')))) and not no_publish
+            if no_publish and settings.get('publish_workshop'):
+                log(tr('Публікацію вимкнено параметром --no-publish.',
+                       'Workshop publication is suppressed by --no-publish.'))
             if publish_automatically:
                 workshop_item(settings['workshop'])
                 if not re.fullmatch(r'[0-9]{17}', str(settings['steam_owner'])):
@@ -610,11 +630,13 @@ def operate(root, request, emit, report_only=False):
             report['status'] = 'complete'
         except Exception as error:
             report['attention'] = isinstance(error, TimeoutError) and report['clientLaunched']
-            report['error'] = str(error)
+            diagnostic = classify(error, stage=get_stage())
+            flat(report, diagnostic)
+            report['stage'] = diagnostic['stage']
             log(error)
         finally:
             report['seconds'] = round(time.monotonic() - started, 1)
-            report['next'] = next_step(report, state(root), settings)
+            report['next'] = next_step(report, state(root), settings or {})
             save(state(root) / 'operations' / (stamp + '.json'), report)
     if report_only:
         return report
@@ -810,7 +832,8 @@ def main():
             set_language(request.get('language', 'uk'))
             emit('result', value=dispatch(request, emit))
         except Exception as error:
-            emit('error', text=str(error))
+            payload = error_event(error, stage=get_stage())
+            emit('error', **{key: value for key, value in payload.items() if key != 'event'})
     return 0
 
 
@@ -838,7 +861,7 @@ def cli_status(selected, result):
 def cli_history_line(report):
     action = 'update' if report['action'] == 'test' else report['action']
     result = tr('завершено', 'complete') if report['status'] == 'complete' else tr('помилка', 'failed')
-    return ' · '.join(filter(None, (report['date'], action, result, report.get('buildId'))))
+    return ' · '.join(filter(None, (report.get('date'), action, result, report.get('buildId'))))
 
 
 def cli_report(report):
@@ -868,6 +891,8 @@ def cli_report(report):
     if report.get('olderBuild'):
         parts.append(tr('вибрано попередню збірку · нові зміни потребують update',
                         'previous build selected · new changes require update'))
+    if report.get('noPublish'):
+        parts.append(tr('публікацію вимкнено', 'publication vetoed'))
     parts.append(f"{report['seconds']}s")
     lines_out = [' · '.join(parts)]
     if remote.get('staging'):
@@ -904,7 +929,79 @@ def cli_config(root, args):
         return dict(saved=list(changed))
 
 
+def log_records(root):
+    directory = state(root)
+    reports = {}
+    for path in sorted((directory / 'operations').glob('*.json'), reverse=True):
+        report = optional(path, {})
+        if report:
+            reports[path.stem] = report
+    rows = []
+    for path in sorted((directory / 'logs').glob('*.log'), key=lambda item: item.stat().st_mtime, reverse=True):
+        report = reports.get(path.stem, {})
+        rows.append({
+            'operation': path.stem,
+            'path': str(path),
+            'size': path.stat().st_size,
+            'modified': datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
+            'action': report.get('action'),
+            'status': report.get('status'),
+            'buildId': report.get('buildId'),
+            'errorCode': report.get('errorCode'),
+            'summary': cli_history_line(report) if report else None,
+        })
+    return rows
+
+
+def select_log(root, operation=None):
+    directory = state(root)
+    logs = sorted((directory / 'logs').glob('*.log'), key=lambda item: item.stat().st_mtime, reverse=True)
+    if not operation:
+        if not logs:
+            raise StudioError('LOG_NOT_FOUND', tr('Журналів ще немає.', 'No operation logs yet.'), stage='logs')
+        return logs[0]
+    wanted = str(operation).strip()
+    for path in logs:
+        if path.stem == wanted:
+            return path
+    for path in sorted((directory / 'operations').glob('*.json'), reverse=True):
+        report = optional(path, {})
+        if wanted in (str(report.get('buildId', '')), str(report.get('action', ''))):
+            candidate = directory / 'logs' / (path.stem + '.log')
+            if candidate.is_file():
+                return candidate
+    raise StudioError('LOG_NOT_FOUND', tr('Журнал не знайдено: {}', 'Log not found: {}').format(wanted),
+                      stage='logs', details={'operation': wanted})
+
+
+def read_log_file(path, tail=None):
+    path = Path(path).resolve()
+    with path.open('rb') as stream:
+        if tail:
+            size = path.stat().st_size
+            window = min(size, max(2_000_000, int(tail) * 4096))
+            stream.seek(size - window)
+            text = stream.read().decode('utf-8', errors='replace')
+            rows = text.splitlines()
+            return '\n'.join(rows[-int(tail):])
+        stream.seek(max(0, path.stat().st_size - 500000))
+        return stream.read().decode('utf-8', errors='replace')
+
+
 def terminal(arguments):
+    no_publish_flag = os.environ.get('DAYZ_STUDIO_NO_PUBLISH', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    filtered = []
+    for argument in arguments:
+        if argument == '--no-publish':
+            no_publish_flag = True
+        elif argument.startswith('--no-publish='):
+            value = argument.split('=', 1)[1].strip().lower()
+            if value not in ('true', 'false', '1', '0', 'yes', 'no'):
+                raise SystemExit('--no-publish accepts only true/false')
+            no_publish_flag = value in ('true', '1', 'yes')
+        else:
+            filtered.append(argument)
+    arguments = filtered
     locale_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     locale_parser.add_argument('--language', choices=('en', 'uk'))
     language, _ = locale_parser.parse_known_args(arguments)
@@ -915,10 +1012,14 @@ def terminal(arguments):
 
     cli = '.\\dayz-backend.exe'
     examples = tr('Приклади', 'Examples') + '\n' + '\n'.join((
-        f'  {cli} --project "D:\\Mods\\My Mod" quick',
+        f'  {cli} --project "D:\\Mods\\My Mod" --json doctor',
+        f'  {cli} --project "D:\\Mods\\My Mod" --json validate',
+        f'  {cli} --project "D:\\Mods\\My Mod" --no-publish --json update',
         f'  {cli} --project "D:\\Mods\\My Mod" remote --build-id 20261115-112233-aaaabbbb',
+        f'  {cli} --json contract',
+        f'  {cli} --json model validate "D:\\Exports\\box\\box.p3d"',
         f'  {cli} --recent --json status',
-        f'  {cli} --recent config --set publish_workshop true',
+        f'  {cli} --recent --json logs --list',
     ))
     parser = argparse.ArgumentParser(
         prog='dayz-backend.exe', allow_abbrev=False,
@@ -934,6 +1035,9 @@ def terminal(arguments):
     parser.add_argument('--json', action='store_true', help=tr('JSON по одному запису на рядок', 'Newline-delimited JSON'))
     parser.add_argument('--verbose', action='store_true', help=tr('Показувати повний журнал під час дії',
                                                                  'Stream the full operation log'))
+    parser.add_argument('--no-publish', action='store_true',
+                        help=tr('Заборонити публікацію у Workshop незалежно від налаштувань',
+                                'Veto Workshop publication regardless of saved settings'))
     commands = parser.add_subparsers(dest='action', required=True, metavar='COMMAND')
     textures = commands.add_parser('textures', allow_abbrev=False,
                                    help=tr('Конвертувати PNG/JPG/TGA у PAA та PAA у PNG',
@@ -945,6 +1049,50 @@ def terminal(arguments):
                           help=tr('Показати папку результатів', 'Show the output directory'))
     textures.add_argument('--open', action='store_true',
                           help=tr('Відкрити папку результатів', 'Open the output directory'))
+    contract_command = commands.add_parser(
+        'contract', allow_abbrev=False,
+        help=tr('Машинозчитуваний контракт CLI та MCP', 'Machine-readable CLI and MCP contract'))
+    contract_command.add_argument('--mcp', action='store_true', help=tr('Лише маніфест MCP', 'MCP manifest only'))
+    contract_command.add_argument('--write', metavar='DIR',
+                                  help=tr('Записати cli-v1.json і mcp-v1.json', 'Write cli-v1.json and mcp-v1.json'))
+    doctor_command = commands.add_parser(
+        'doctor', allow_abbrev=False,
+        help=tr('Діагностика середовища та проєкту', 'Diagnose the environment and project'))
+    doctor_command.add_argument('--strict', action='store_true',
+                                help=tr('Вважати попередження помилками', 'Treat warnings as failures'))
+    validate_command = commands.add_parser(
+        'validate', allow_abbrev=False,
+        help=tr('Перевірити config.cpp, класи, залежності та ресурси',
+                'Validate config.cpp, classes, dependencies and resources'))
+    validate_command.add_argument('--strict', action='store_true',
+                                  help=tr('Вважати попередження помилками', 'Treat warnings as failures'))
+    validate_command.add_argument('--addon', action='append', dest='addons', metavar='PATH',
+                                  help=tr('Перевірити вказаний аддон (повторювано)', 'Validate this addon (repeatable)'))
+    model_command = commands.add_parser(
+        'model', allow_abbrev=False,
+        help=tr('Експорт GLB у P3D та перевірка моделей', 'Export GLB to P3D and validate models'))
+    model_actions = model_command.add_subparsers(dest='model_action', required=True, metavar='ACTION')
+    model_export = model_actions.add_parser('export', allow_abbrev=False,
+                                            help=tr('Експортувати GLB у візуальний P3D', 'Export a GLB to visual P3D'))
+    model_export.add_argument('path', help=tr('Файл .glb', '.glb file'))
+    model_export.add_argument('--output', help=tr('Папка результатів', 'Output directory'))
+    model_validate = model_actions.add_parser('validate', allow_abbrev=False,
+                                              help=tr('Перевірити P3D/MLOD', 'Validate a P3D/MLOD file'))
+    model_validate.add_argument('path', help=tr('Файл .p3d', '.p3d file'))
+    server_command = commands.add_parser(
+        'server', allow_abbrev=False,
+        help=tr('Стан або безпечна зупинка власного тестового сервера',
+                'Status or safely stop the local test server owned by this Studio'))
+    server_actions = server_command.add_subparsers(dest='server_action', required=True, metavar='ACTION')
+    server_actions.add_parser('status', allow_abbrev=False,
+                              help=tr('Показати стан сервера', 'Show server status'))
+    server_actions.add_parser('stop', allow_abbrev=False,
+                              help=tr('Безпечно зупинити власний сервер', 'Safely stop the Studio-owned server'))
+    server_force = server_actions.add_parser('force-stop', allow_abbrev=False,
+                                             help=tr('Примусово зупинити записану сесію Studio',
+                                                     'Force-stop the recorded Studio session'))
+    server_force.add_argument('--yes', action='store_true',
+                              help=tr('Підтвердити примусову зупинку', 'Confirm the forced stop'))
     for action, description in ACTIONS.items():
         options = dict(help=tr(*description), description=tr(*description), allow_abbrev=False)
         if action == 'update':
@@ -958,6 +1106,13 @@ def terminal(arguments):
             mode.add_argument('--set', nargs=2, action='append', metavar=('KEY', 'VALUE'))
         elif action == 'keys':
             command.add_argument('name')
+        elif action == 'logs':
+            command.add_argument('--list', action='store_true',
+                                 help=tr('Список журналів замість вмісту', 'List logs instead of content'))
+            command.add_argument('--operation', metavar='ID',
+                                 help=tr('ID операції або збірки', 'Operation or build ID'))
+            command.add_argument('--tail', type=int, metavar='LINES',
+                                 help=tr('Останні N рядків', 'Last N lines'))
     args = parser.parse_args(arguments)
     action = args.action
     last_progress = None
@@ -1009,13 +1164,127 @@ def terminal(arguments):
             if args.open:
                 os.startfile(result['folder'])
             return 1 if result['errors'] else 0
+        if action == 'contract':
+            from contract import build_contract, build_mcp_contract, write_contracts
+            if args.write:
+                written = write_contracts(args.write)
+                result = {'studioVersion': STUDIO_VERSION, 'contractVersion': CONTRACT_VERSION,
+                          'written': written}
+                output = '\n'.join(written)
+            else:
+                result = build_mcp_contract() if args.mcp else build_contract()
+                output = json.dumps(result, indent=2, ensure_ascii=False)
+            if args.json:
+                emit('result', value=result)
+            else:
+                print(output)
+            return 0
+
         recent = optional(recent_file(), {}).get('project') if args.recent else None
         if args.recent and not recent:
-            raise ValueError(tr('Немає останнього проєкту. Вкажи --project PATH.',
-                                'No recent project. Specify --project PATH.'))
-        root = (args.project or (Path(recent) if recent else Path.cwd())).resolve()
+            raise StudioError('PROJECT_NOT_FOUND',
+                              tr('Немає останнього проєкту. Вкажи --project PATH.',
+                                 'No recent project. Specify --project PATH.'),
+                              stage='project')
+        optional_root = (args.project or (Path(recent) if recent else None))
+        optional_root = optional_root.resolve() if optional_root else None
+
+        if action == 'doctor':
+            from diagnostics import diagnose
+            result = diagnose(optional_root, args.strict)
+            if args.json:
+                emit('result', value=result)
+            else:
+                print(f"{result['studioVersion']} · contract {result['contractVersion']} · "
+                      f"{result['summary']['errors']} errors · {result['summary']['warnings']} warnings")
+                for item in result['checks']:
+                    marker = {'ok': 'OK', 'warning': 'WARN', 'error': 'FAIL'}.get(item['status'], '?')
+                    print(f"[{marker}] {item['id']} · {item['detail']}")
+                    if item.get('suggestedAction') and item['status'] != 'ok':
+                        print(f"       {item['suggestedAction']}")
+            return 0 if result['ok'] else 1
+
+        if action == 'model':
+            set_stage('model')
+            if args.model_action == 'validate':
+                result = validate_model(args.path, optional_root)
+                if args.json:
+                    emit('result', value=result)
+                else:
+                    print(f"{result['format'] or 'unknown'} · {'valid' if result['valid'] else 'invalid'} · "
+                          f"{result['lodCount']} LODs · {result['summary']['errors']} errors · "
+                          f"{result['summary']['warnings']} warnings")
+                    for issue in result['issues']:
+                        print(f"[{issue['severity']}] {issue['errorCode']} · {issue['message']}")
+                return 0 if result['valid'] else 1
+            settings = optional(STORE / 'environment.json', {})
+            root = optional_root
+            if root:
+                settings = project(root)['settings']
+            request = dict(command='exportModel', path=args.path, output=args.output,
+                           settings=settings, root=str(root) if root else None)
+            result = export_model(request, lambda stage: emit('progress', stage=stage))
+            if args.json:
+                emit('result', value=result)
+            else:
+                print(result['folder'])
+                print(tr('Модель', 'Model') + ' · ' + result['model'])
+                for warning in result.get('validation', {}).get('warnings', []):
+                    print(f"[warning] {warning}")
+            return 0
+
+        if optional_root is not None and not optional_root.is_dir():
+            raise StudioError('PROJECT_NOT_FOUND',
+                              tr('Папку проєкту не знайдено', 'Project directory not found') + ' · ' + str(optional_root),
+                              stage='project', file=optional_root)
+        root = optional_root or Path.cwd().resolve()
+
+        if action == 'validate':
+            from mod_validator import validate_mod
+            if not root.is_dir():
+                raise StudioError('PROJECT_NOT_FOUND', tr('Папку проєкту не знайдено', 'Project directory not found'),
+                                  stage='project', file=root)
+            selected = project(root)
+            result = validate_mod(root, args.addons, selected['settings'], args.strict)
+            if args.json:
+                emit('result', value=result)
+            else:
+                print(f"{'valid' if result['valid'] else 'invalid'} · {result['summary']['addons']} addons · "
+                      f"{result['summary']['errors']} errors · {result['summary']['warnings']} warnings")
+                for issue in result['issues']:
+                    location = ''
+                    if issue.get('file'):
+                        location = f" · {issue['file']}"
+                        if issue.get('line'):
+                            location += f":{issue['line']}"
+                    print(f"[{issue['severity']}] {issue['errorCode']} · {issue['message']}{location}")
+                    print(f"       {issue['suggestedAction']}")
+            return 0 if result['valid'] else 1
+
+        if action == 'server':
+            settings = project(root)['settings']
+            if args.server_action == 'status':
+                result = {'status': dispatch(dict(command='serverStatus', root=str(root), settings=settings), emit)}
+            elif args.server_action == 'stop':
+                dispatch(dict(command='stopServer', root=str(root), settings=settings), emit)
+                result = {'status': 'stopped', 'force': False}
+            else:
+                if not args.yes:
+                    raise StudioError('ARGUMENT_INVALID',
+                                      tr('Для force-stop потрібен --yes.', 'force-stop requires --yes.'),
+                                      stage='arguments')
+                dispatch(dict(command='forceStopServer', root=str(root), settings=settings), emit)
+                result = {'status': 'stopped', 'force': True}
+            if args.json:
+                emit('result', value=result)
+            else:
+                print(result['status'])
+            return 0
+
         if not root.is_dir():
-            raise ValueError(tr('Папку проєкту не знайдено', 'Project directory not found') + ' · ' + str(root))
+            raise StudioError('PROJECT_NOT_FOUND',
+                              tr('Папку проєкту не знайдено', 'Project directory not found') + ' · ' + str(root),
+                              stage='project', file=root)
         if action in ('status', 'history', 'logs', 'config', 'steam-owner', 'workshop-check', 'keys'):
             if action == 'status':
                 selected = project(root)
@@ -1025,11 +1294,19 @@ def terminal(arguments):
                 result = recent_operations(state(root))
                 output = '\n'.join(map(cli_history_line, result)) or tr('Операцій ще немає.', 'No operations yet.')
             elif action == 'logs':
-                files = sorted((state(root) / 'logs').glob('*.log'), reverse=True)
-                if not files:
-                    raise ValueError(tr('Журналів ще немає.', 'No operation logs yet.'))
-                result = dispatch(dict(command='readLog', root=str(root), path=str(files[0])), emit)
-                output = result.rstrip()
+                if args.list:
+                    result = log_records(root)
+                    output = '\n'.join(
+                        ' · '.join(filter(None, (row['operation'], row.get('action'), row.get('status'),
+                                                 row.get('buildId'), str(row['size']) + ' B')))
+                        for row in result
+                    ) or tr('Журналів ще немає.', 'No operation logs yet.')
+                else:
+                    path = select_log(root, args.operation)
+                    if args.tail is not None and args.tail < 1:
+                        raise StudioError('ARGUMENT_INVALID', '--tail must be at least 1.', stage='arguments')
+                    result = read_log_file(path, args.tail)
+                    output = result.rstrip()
             elif action == 'config':
                 result = cli_config(root, args)
                 if args.set:
@@ -1060,7 +1337,10 @@ def terminal(arguments):
                         print(tr('Розгорнути вибраний пакет', 'Deploy selected package') + ' · ' + shell_command(root, 'remote', choice))
             return 0
         operation = 'test' if action in ('test', 'update') else action
-        report = operate(root, dict(action=operation, buildId=getattr(args, 'build_id', None)), emit, report_only=True)
+        set_stage('publish' if operation in ('publish', 'retry-publish', 'create-workshop') else 'project')
+        report = operate(root, dict(action=operation, buildId=getattr(args, 'build_id', None),
+                                    noPublish=no_publish_flag or args.no_publish),
+                         emit, report_only=True)
         if args.json:
             emit('result', value=report)
         else:
@@ -1068,17 +1348,35 @@ def terminal(arguments):
             stream = sys.stderr if failed else sys.stdout
             print(cli_report(report), file=stream)
             if failed:
+                if report.get('errorCode'):
+                    location = ''
+                    if report.get('file'):
+                        location = f" · {report['file']}"
+                        if report.get('line'):
+                            location += f":{report['line']}"
+                    print(f"{report['errorCode']} · {report.get('stage')}{location}", file=stream)
+                    print(tr('Дія', 'Action') + ' · ' + str(report.get('suggestedAction')), file=stream)
                 print(tr('Журнал', 'Log') + ' · ' + report['log'], file=stream)
             next_action = report['next']
             print(tr('Далі', 'Next') + ' · ' + shell_command(root, next_action['action'], next_action.get('buildId')),
                   file=stream)
         return 0 if report['status'] == 'complete' else 1
     except Exception as error:
+        diagnostic = classify(error, stage=get_stage())
         if args.json:
-            emit('error', text=str(error))
+            payload = error_event(error, stage=diagnostic['stage'])
+            emit('error', **{key: value for key, value in payload.items() if key != 'event'})
         else:
-            print(str(error), file=sys.stderr)
-            if root and root.is_dir() and action not in ('status', 'textures'):
+            print(diagnostic['message'], file=sys.stderr)
+            location = ''
+            if diagnostic.get('file'):
+                location = f" · {diagnostic['file']}"
+                if diagnostic.get('line'):
+                    location += f":{diagnostic['line']}"
+            print(f"{diagnostic['errorCode']} · {diagnostic['stage']}{location}", file=sys.stderr)
+            print(tr('Дія', 'Action') + ' · ' + str(diagnostic['suggestedAction']), file=sys.stderr)
+            if root and root.is_dir() and action not in ('status', 'textures', 'contract', 'doctor',
+                                                          'validate', 'model', 'server'):
                 print(tr('Далі', 'Next') + ' · ' + shell_command(root, 'status'), file=sys.stderr)
         return 1
 

@@ -19,14 +19,16 @@ Each run must preserve:
 | Command, start time, duration | operation log/result |
 | Exit code | process |
 | JSONL events | `--json` stdout |
+| Structured failure | `errorCode`, `stage`, `file`, `line`, `severity`, `suggestedAction` |
 | First error | `event=error`/`result.error` |
 | Build ID | `result.buildId`, `package-checkpoint.json` |
 | Package path/manifest | build state |
 | Signed | `result.signed`, signature checks |
 | Installed | `result.installed`, `deployment.json` |
-| Server ready | `result.serverReady`, `server-readiness.json` |
+| Server ready | `result.serverReady`, `server-readiness.json`, `server status` |
 | Readiness lines | `server-console.log`, profile logs |
 | Client launched | `result.clientLaunched` |
+| Model export | `model export` result and `validation.json` |
 | Workshop status | `result.workshopStatus` |
 | Rollback point | `previous.json`, `rollback` |
 
@@ -35,11 +37,23 @@ Do not use a screenshot of the GUI as the only evidence when JSON/state exists.
 ## JSONL handling
 
 - Events: `progress`, `log`, `result`, `error`.
-- Terminal `result` contains the operation object and status details.
-- `error` means failure; exit code should be 1.
-- With `--json`, `--verbose` does not stream logs. Use `logs` or the operation log for detail.
+- A terminal `error` carries `errorCode`, `stage`, `file`, `line`, `severity`,
+  `suggestedAction` and `message`. A failed `result` repeats those fields flat.
+- Read the structured fields before the prose; they pick the layer and the fix.
+- `error` means failure; exit code should be 1. Exit 2 is argument syntax.
+- With `--json`, `--verbose` does not stream logs. Use `logs --operation ID
+  --tail N` for detail.
 - Progress labels are not errors; do not grep them as failures.
 - Partial failures (textures, dependency checks) can carry both successes and errors.
+
+## Structured-first triage
+
+1. `errorCode` — look up the code in the debugging catalog.
+2. `stage` — routes to build, sign, install, test, server, model, texture,
+   remote or publish.
+3. `file` / `line` — open the exact source or log location.
+4. `suggestedAction` — the product's next step; follow it unless contradicted.
+5. Operation log and profile logs — confirm the first failure in context.
 
 ## Success levels
 
@@ -64,8 +78,9 @@ Do not use a screenshot of the GUI as the only evidence when JSON/state exists.
 ### Level 3: server started
 
 - `launch`/`update` exit 0;
-- server process owned by Studio and running;
-- `clientLaunched` is only process launch.
+- server process owned by Studio and running (`server status`);
+- `clientLaunched` is only process launch;
+- `server stop` ends only Studio-recorded PIDs when cleanup is needed.
 
 ### Level 4: ready
 
@@ -89,8 +104,8 @@ Do not use a screenshot of the GUI as the only evidence when JSON/state exists.
 
 Normalize an error before counting attempts:
 
-- strip timestamps, PIDs, absolute paths, line numbers that change;
-- keep file/function/error code/text;
+- keep `errorCode`, `stage`, file/function and message text;
+- strip timestamps, PIDs, absolute paths and line numbers that change;
 - hash the remainder as the signature.
 
 Retry only if the signature changes or new evidence appears.

@@ -77,6 +77,14 @@ Later updates do not send metadata. If the user expects title/description/visibi
 
 `retry-publish` loads `tested.json` and requires the item/build attempt's last status to be exactly `failed`. It does not rebuild. Pending/uncertain is blocked. Use after fixing the cause (Steam login, permissions, network, item state).
 
+## No-publish veto
+
+`--no-publish` on the command line, or `DAYZ_STUDIO_NO_PUBLISH=1`, sets
+`noPublish=true` for `publish`, `create-workshop`, `retry-publish`, `update` and
+`remote`, even when `publish_workshop` is saved true. The operation fails with
+`PUBLICATION_BLOCKED` before any Steam call. Remove the veto only with explicit
+user approval for the specific item and visibility.
+
 ## Failure handling
 
 | Situation | State | Safe action |
@@ -88,6 +96,7 @@ Later updates do not send metadata. If the user expects title/description/visibi
 | update timeout | attempt uncertain; content may be live | inspect item/Steam; do not retry blindly |
 | EResult non-1 | update rejected | resolve cause; retry-publish only if status failed |
 | pending from crash | unknown | inspect; do not auto-retry |
+| no-publish veto | nothing uploaded | obtain approval before removing it |
 
 ## Safety
 

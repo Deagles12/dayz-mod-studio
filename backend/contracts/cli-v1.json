@@ -1,0 +1,707 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contractVersion": "1.0.0",
+  "studioVersion": "2.4.0",
+  "product": "DayZ Mod Studio",
+  "globalFlags": [
+    {
+      "name": "--project",
+      "value": "DIR",
+      "description": "Project source root. Mutually exclusive with --recent."
+    },
+    {
+      "name": "--recent",
+      "value": null,
+      "description": "Last project opened in this Studio installation."
+    },
+    {
+      "name": "--language",
+      "value": "en|uk",
+      "description": "Output language."
+    },
+    {
+      "name": "--json",
+      "value": null,
+      "description": "Newline-delimited JSON events; recommended for agents."
+    },
+    {
+      "name": "--verbose",
+      "value": null,
+      "description": "Stream full log text in human mode."
+    },
+    {
+      "name": "--no-publish",
+      "value": null,
+      "description": "Hard veto for Workshop publication. Accepted before or after the command and overrides saved settings."
+    }
+  ],
+  "commands": {
+    "contract": {
+      "summary": "Print the versioned CLI/MCP contract.",
+      "capabilities": [
+        "contract",
+        "mcp"
+      ],
+      "requiresProject": false,
+      "mutates": false,
+      "flags": {
+        "--mcp": "boolean",
+        "--write": "DIR"
+      }
+    },
+    "doctor": {
+      "summary": "Diagnose the Studio environment and project configuration.",
+      "capabilities": [
+        "doctor"
+      ],
+      "requiresProject": false,
+      "mutates": false,
+      "flags": {
+        "--strict": "boolean"
+      }
+    },
+    "validate": {
+      "summary": "Validate addons, config.cpp structure, classes, dependencies and resource paths.",
+      "capabilities": [
+        "mod-validate"
+      ],
+      "requiresProject": false,
+      "mutates": false,
+      "flags": {
+        "--strict": "boolean",
+        "--addon": "PATH (repeatable)"
+      }
+    },
+    "model": {
+      "summary": "Export a GLB to a DayZ visual P3D or validate a P3D/MLOD file.",
+      "capabilities": [
+        "model-export",
+        "model-validate"
+      ],
+      "requiresProject": false,
+      "mutates": true,
+      "flags": {},
+      "subcommands": {
+        "export": {
+          "flags": {
+            "path": "GLB file",
+            "--output": "DIR"
+          }
+        },
+        "validate": {
+          "flags": {
+            "path": "P3D file"
+          }
+        }
+      }
+    },
+    "server": {
+      "summary": "Read the status of, or safely stop, the local test server owned by this Studio.",
+      "capabilities": [
+        "server-lifecycle"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {},
+      "subcommands": {
+        "status": {
+          "flags": {
+            "--json": "boolean"
+          }
+        },
+        "stop": {
+          "flags": {
+            "--json": "boolean"
+          }
+        },
+        "force-stop": {
+          "flags": {
+            "--json": "boolean"
+          },
+          "--yes": "boolean"
+        }
+      }
+    },
+    "logs": {
+      "summary": "List or read operation logs.",
+      "capabilities": [
+        "logs"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--list": "boolean",
+        "--operation": "ID",
+        "--tail": "LINES"
+      }
+    },
+    "status": {
+      "summary": "Show readiness, selected package and the latest result.",
+      "capabilities": [
+        "status"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "history": {
+      "summary": "Show the last 20 GUI/CLI operations.",
+      "capabilities": [
+        "history"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "config": {
+      "summary": "Read or change project settings shared with the GUI.",
+      "capabilities": [
+        "settings"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--get": "KEY",
+        "--set": "KEY VALUE (repeatable)"
+      }
+    },
+    "keys": {
+      "summary": "Generate a signing key pair.",
+      "capabilities": [
+        "sign"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "name": "KEY NAME"
+      }
+    },
+    "build": {
+      "summary": "Build, sign and verify a package without installing it.",
+      "capabilities": [
+        "build",
+        "sign"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "quick": {
+      "summary": "Build, sign and install locally (F5).",
+      "capabilities": [
+        "build",
+        "sign",
+        "install"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "update": {
+      "summary": "Build, install, start a local test and optionally publish to Workshop.",
+      "capabilities": [
+        "build",
+        "sign",
+        "install",
+        "test",
+        "publish"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean",
+        "--no-publish": "boolean"
+      },
+      "aliases": [
+        "test"
+      ]
+    },
+    "deploy": {
+      "summary": "Install the last built package locally.",
+      "capabilities": [
+        "install"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "launch": {
+      "summary": "Start the locally installed package.",
+      "capabilities": [
+        "test"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "retry": {
+      "summary": "Resume an interrupted local update.",
+      "capabilities": [
+        "test"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "rollback": {
+      "summary": "Restore the previous local installation.",
+      "capabilities": [
+        "install"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "remote": {
+      "summary": "Deploy the selected verified build to the configured Linux server.",
+      "capabilities": [
+        "remote-deploy"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--build-id": "BUILD ID",
+        "--no-publish": "boolean"
+      }
+    },
+    "remote-check": {
+      "summary": "Verify SSH/systemd/sudo prerequisites without uploading.",
+      "capabilities": [
+        "remote-deploy"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "steam-owner": {
+      "summary": "Resolve the active Steam account's SteamID64.",
+      "capabilities": [
+        "workshop"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "workshop-check": {
+      "summary": "Check that the selected Workshop item is DayZ and owned by the active account.",
+      "capabilities": [
+        "workshop"
+      ],
+      "requiresProject": true,
+      "mutates": false,
+      "flags": {
+        "--json": "boolean"
+      }
+    },
+    "publish": {
+      "summary": "Publish the verified package for the current sources.",
+      "capabilities": [
+        "publish"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean",
+        "--no-publish": "boolean"
+      }
+    },
+    "create-workshop": {
+      "summary": "Create the first Workshop item and publish it after explicit approval.",
+      "capabilities": [
+        "publish"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean",
+        "--no-publish": "boolean"
+      }
+    },
+    "retry-publish": {
+      "summary": "Retry publishing the same package after a failed attempt.",
+      "capabilities": [
+        "publish"
+      ],
+      "requiresProject": true,
+      "mutates": true,
+      "flags": {
+        "--json": "boolean",
+        "--no-publish": "boolean"
+      }
+    },
+    "textures": {
+      "summary": "Convert 1-100 PNG/JPG/TGA images to PAA, or PAA to PNG.",
+      "capabilities": [
+        "texture-convert"
+      ],
+      "requiresProject": false,
+      "mutates": true,
+      "flags": {
+        "files": "1-100 files",
+        "--output": "DIR",
+        "--tools": "DIR",
+        "--show-output": "boolean",
+        "--open": "boolean"
+      }
+    }
+  },
+  "capabilities": [
+    {
+      "id": "build",
+      "description": "Compile addons with AddonBuilder into PBOs."
+    },
+    {
+      "id": "contract",
+      "description": "Read the versioned machine contract."
+    },
+    {
+      "id": "doctor",
+      "description": "Diagnose tools, paths, permissions and project readiness."
+    },
+    {
+      "id": "history",
+      "description": "Read recent operation records."
+    },
+    {
+      "id": "install",
+      "description": "Install a verified package into local client/server folders."
+    },
+    {
+      "id": "logs",
+      "description": "List and read operation logs with bounded tails."
+    },
+    {
+      "id": "mcp",
+      "description": "Expose the future MCP tool manifest."
+    },
+    {
+      "id": "mod-validate",
+      "description": "Validate config.cpp, classes, dependencies and resource paths."
+    },
+    {
+      "id": "model-export",
+      "description": "Export a textured GLB to visual P3D LODs."
+    },
+    {
+      "id": "model-validate",
+      "description": "Structurally validate MLOD/ODOL model files."
+    },
+    {
+      "id": "publish",
+      "description": "Create and publish Steam Workshop items."
+    },
+    {
+      "id": "remote-deploy",
+      "description": "Transactional Linux deployment over SSH/SFTP."
+    },
+    {
+      "id": "server-lifecycle",
+      "description": "Read and safely stop only processes owned by this Studio."
+    },
+    {
+      "id": "settings",
+      "description": "Read and write project settings shared with the GUI."
+    },
+    {
+      "id": "sign",
+      "description": "Sign PBOs and verify signatures with DayZ Tools."
+    },
+    {
+      "id": "status",
+      "description": "Read project readiness and selected build evidence."
+    },
+    {
+      "id": "test",
+      "description": "Start a local server and evaluate CE/UDP readiness."
+    },
+    {
+      "id": "texture-convert",
+      "description": "Batch convert images to PAA and PAA to PNG."
+    }
+  ],
+  "errorCodes": {
+    "ARGUMENT_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Run the command with --help and use exact flags. Global flags go before the command.",
+      "stage": "arguments"
+    },
+    "BLENDER_MISSING": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Install Blender or set the DAYZ_BLENDER environment variable to blender.exe.",
+      "stage": "model"
+    },
+    "BUILD_FAILED": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Read the AddonBuilder section of the log, fix the first reported config/PBO error, then rebuild.",
+      "stage": "build"
+    },
+    "CONFIG_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Fix the reported config.cpp line, then run validate again.",
+      "stage": "validation"
+    },
+    "DEPENDENCY_MISSING": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Add the missing dependency to base/server_only, subscribe to its Workshop item, or remove the requiredAddons entry.",
+      "stage": "dependencies"
+    },
+    "DEPENDENCY_PYTHON_MISSING": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Install the missing Python package in the same interpreter used to run the backend.",
+      "stage": "internal"
+    },
+    "ENCODING_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Save the file as UTF-8 (with or without BOM) and retry.",
+      "stage": "internal"
+    },
+    "FILE_NOT_FOUND": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Verify the path exists and is inside the expected project or state folder.",
+      "stage": "internal"
+    },
+    "INTERNAL_ERROR": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Run the same command with --json --verbose, then attach the log and the contract version to the report.",
+      "stage": "internal"
+    },
+    "JSON_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Fix the JSON file syntax; the reported file and line identify the first invalid token.",
+      "stage": "internal"
+    },
+    "LOG_NOT_FOUND": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "List logs with `logs --list`, then select an existing operation or run the operation again.",
+      "stage": "logs"
+    },
+    "MODEL_EXPORT_FAILED": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Inspect the Blender log excerpt, fix the source GLB, then export again.",
+      "stage": "model"
+    },
+    "MODEL_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Open the model in the P3D viewer, fix the reported LOD/texture issue, then re-export.",
+      "stage": "model"
+    },
+    "MODEL_NOT_FOUND": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Pass an existing .p3d or .glb path with the correct extension.",
+      "stage": "model"
+    },
+    "OPERATION_BUSY": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Wait for the current Studio operation to finish, then retry. Do not delete the operation lock.",
+      "stage": "internal"
+    },
+    "OPERATION_TIMEOUT": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Inspect the log; increase the timeout only for a genuinely slow machine, then retry.",
+      "stage": "internal"
+    },
+    "P3D_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Use an editable MLOD P3D generated by Studio, or fix the reported structural issue.",
+      "stage": "model"
+    },
+    "PACKAGE_STALE": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Rebuild with `build` or `update`; sources or settings changed after the package was created.",
+      "stage": "package"
+    },
+    "PATH_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Use an absolute path that is not a symlink/junction and does not overlap the source project.",
+      "stage": "internal"
+    },
+    "PBO_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Check the addon prefix, config.cpp and staged files; rebuild after fixing the PBO inputs.",
+      "stage": "build"
+    },
+    "PERMISSION_DENIED": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Close the process holding the file or choose a writable folder; do not run as a different user.",
+      "stage": "internal"
+    },
+    "PROJECT_NOT_CONFIGURED": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Complete the GUI setup wizard or set the addons key with config --set.",
+      "stage": "project"
+    },
+    "PROJECT_NOT_FOUND": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Pass an absolute path with --project, or open the project in the Studio GUI first.",
+      "stage": "project"
+    },
+    "PUBLICATION_BLOCKED": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Remove --no-publish only when the user explicitly approves publication.",
+      "stage": "publish"
+    },
+    "PUBLICATION_UNCERTAIN": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Check the item in Steam before retrying; do not republish an uncertain result.",
+      "stage": "publish"
+    },
+    "REMOTE_ERROR": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Run `remote-check`, verify SSH/SFTP/systemd settings, then retry.",
+      "stage": "remote"
+    },
+    "REMOTE_UNKNOWN": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Inspect the remote server state before retrying; an unknown result is not a failure you can repeat blindly.",
+      "stage": "remote"
+    },
+    "RESOURCE_MISSING": {
+      "defaultSeverity": "warning",
+      "retryable": true,
+      "suggestedAction": "Add the referenced file to the addon or correct the path in config.cpp.",
+      "stage": "validation"
+    },
+    "SERVER_NOT_RUNNING": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Start a local test with `update`, or check the configured server paths.",
+      "stage": "server"
+    },
+    "SERVER_STOP_UNSAFE": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Do not force-kill. Use the Studio server page or close the other DayZ session manually.",
+      "stage": "server"
+    },
+    "SETTING_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Check the value type and allowed range in the contract (`contract --json`).",
+      "stage": "settings"
+    },
+    "SETTING_UNKNOWN": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "List valid keys with `dayz-backend.exe --json config`, then set an existing key.",
+      "stage": "settings"
+    },
+    "SIGNING_FAILED": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Verify the key pair and re-run the build; inspect the signature tool output in the log.",
+      "stage": "sign"
+    },
+    "SIGNING_REQUIRED": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Enable signing and select a matching .biprivatekey/.bikey pair in the shared profile.",
+      "stage": "sign"
+    },
+    "SOURCES_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Choose a mod folder that contains an addon with config.cpp and a CfgPatches class.",
+      "stage": "sources"
+    },
+    "TEST_NOT_READY": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Inspect the server log and the readiness checks, fix the first failure, then run update again.",
+      "stage": "test"
+    },
+    "TEXTURE_FAILED": {
+      "defaultSeverity": "error",
+      "retryable": true,
+      "suggestedAction": "Check ImageToPAA output and the source image format; retry the failed files only.",
+      "stage": "texture"
+    },
+    "TOOLS_MISSING": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Set the DayZ Tools folder (`config --set tools \"...\"`) and verify AddonBuilder.exe and DsUtils exist.",
+      "stage": "build"
+    },
+    "WORKSHOP_INVALID": {
+      "defaultSeverity": "error",
+      "retryable": false,
+      "suggestedAction": "Verify the Workshop item ID, ownership (SteamID64) and the DayZ tag.",
+      "stage": "publish"
+    }
+  },
+  "exitCodes": {
+    "0": "Success. Read-only command completed, operation status=complete, or textures had no per-file errors.",
+    "1": "Failure. Structured error or incomplete operation. Inspect the result/error event before retrying.",
+    "2": "Argument syntax error from argparse (unknown command/flag or missing value)."
+  },
+  "jsonl": {
+    "events": [
+      "progress",
+      "log",
+      "result",
+      "error"
+    ],
+    "terminal": "Exactly one result or error event terminates a command.",
+    "errorFields": [
+      "errorCode",
+      "stage",
+      "file",
+      "line",
+      "severity",
+      "suggestedAction",
+      "message"
+    ]
+  },
+  "state": {
+    "root": "%LOCALAPPDATA%\\DayZ Mod Studio",
+    "projectState": "projects/<sha256(project)>",
+    "operationReports": "operations/<timestamp>.json",
+    "logs": "logs/<timestamp>.log"
+  }
+}

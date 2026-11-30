@@ -1,8 +1,8 @@
 # Agent Skills для DayZ Mod Studio
 
-Набір Agent Skills для керування **DayZ Mod Studio 2.3.x** з Codex, OpenCode, Claude Code, Hermes Agent або іншого хоста, сумісного з Agent Skills.
+Набір Agent Skills для керування **DayZ Mod Studio 2.4.0** з Codex, OpenCode, Claude Code, Hermes Agent або іншого хоста, сумісного з Agent Skills.
 
-Це операційний шар, а не підручник із моддингу DayZ. Він навчає агента реальному контракту `dayz-backend.exe --cli`, межам GUI-only функцій, файлам стану та правилам безпеки. Кожна команда, прапорець, шлях і формат звірені з вихідним кодом 2.3.7 (коміт `556523f8`).
+Це операційний шар, а не підручник із моддингу DayZ. Він навчає агента реальному контракту `dayz-backend.exe --cli`, версіонованому машинному інтерфейсу, межам GUI-only функцій, файлам стану та правилам безпеки. Кожна команда, прапорець, шлях і формат звірені з вихідним кодом 2.4.0. Спільні константи: [`_shared/studio-facts.md`](_shared/studio-facts.md).
 
 ## Що всередині
 
@@ -25,7 +25,7 @@
 ## Вимоги
 
 - **Windows 10/11** для самого DayZ Mod Studio (застосунок лише для Windows).
-- DayZ Mod Studio 2.3.x із `dayz-backend.exe` поруч із `dayz-mod-studio.exe`.
+- DayZ Mod Studio 2.4.0 із `dayz-backend.exe` поруч із `dayz-mod-studio.exe`.
 - DayZ Tools для збірки/підпису/текстур; DayZ Server і клієнт для локальних тестів; Blender для експорту GLB.
 - **PowerShell 7+** для `install.ps1`, `update.ps1`, `uninstall.ps1`.
 - **Bash + Python 3** для `install.sh`, `update.sh`, `uninstall.sh` на Linux-хостах агента.
@@ -41,7 +41,7 @@
 pwsh -NoProfile -File .\install.ps1 -Agents all
 ~~~
 
-Це встановлює всі 11 skills для Codex, OpenCode, Claude Code і Hermes у user scope. Типовий режим — `auto`: junction, потім symlink, потім copy, якщо посилання недоступні.
+Це встановлює всі 16 skills для Codex, OpenCode, Claude Code і Hermes у user scope. Типовий режим — `auto`: junction, потім symlink, потім copy, якщо посилання недоступні.
 
 Варіанти:
 
@@ -189,8 +189,8 @@ Linux:
 
 ## Чого набір не робить
 
-- Не вигадує CLI для зупинки сервера, перегляду/валідації P3D, експорту GLB, перегляду збірок чи редагування GUI. У CLI 2.3.7 їх немає.
-- Не публікує у Steam Workshop і не розгортає на продакшн-сервер без явного дозволу.
+- Не вигадує команди чи прапорці. 2.4.0 додає `contract`, `doctor`, `validate`, `model export`, `model validate`, `server status|stop|force-stop` і `logs --list/--operation/--tail`; перегляд геометрії P3D і редагування GUI лишаються поза CLI.
+- Не публікує у Steam Workshop і не розгортає на продакшн-сервер без явного дозволу; для автотестів використовуйте `--no-publish`.
 - Не друкує SSH-паролі, токени, приватні ключі чи Steam-дані.
 - Не видаляє джерела мода й не перезаписує приватні ключі.
 - Не називає сервер "готовим" лише за запуском процесу, а мод — "робочим" лише за успішною збіркою.
@@ -200,17 +200,17 @@ Linux:
 
 | Область | Стан |
 |---|---|
-| DayZ Mod Studio | Аудит 2.3.7; контракт CLI 2.3.x |
+| DayZ Mod Studio | Аудит 2.4.0; контракт `1.0.0` |
 | ОС для застосунку/бекенду | Windows 10/11 x64 |
 | Хости агентів | Codex, OpenCode, Claude Code, Hermes Agent; інші — ручним копіюванням |
 | Інсталятори | PowerShell 7+ у Windows; Bash + Python 3 на Linux |
-| Експорт моделей/P3D-валідація | Лише GUI/внутрішні команди; CLI немає |
+| Експорт моделей/валідація | CLI для GLB->P3D і структурної перевірки MLOD/ODOL; GUI для перегляду геометрії |
 | Функціональна перевірка в грі | Вручну; набір її не автоматизує |
 
 ## Джерело й тести
 
 - Upstream: <https://github.com/Deagles12/dayz-mod-studio>
-- Аудитований коміт: `556523f88d17ad14f1377e27ba9f7c16f7fb058a`
+- Перевірено проти DayZ Mod Studio `2.4.0`
 - Детальний контракт команд/JSON: [dayz-mod-studio/references/cli-contract.md](dayz-mod-studio/references/cli-contract.md)
 - Історія версій: [CHANGELOG.md](CHANGELOG.md)
 - Тести й зафіксовані обмеження: [tests/README.md](tests/README.md)

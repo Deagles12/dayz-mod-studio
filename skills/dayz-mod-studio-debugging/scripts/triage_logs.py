@@ -43,8 +43,29 @@ ADVICE = {
     "build": "Read AddonBuilder output and the operation log. Fix the addon source or tool path; rebuild rather than editing the package.",
     "install": "Fix the target/path/key/lock cause. Do not delete a target or overwrite a server key.",
     "network": "Confirm the client was launched with loopback address/port and that the server UDP listener is owned by the server PID. Connection is not proven by process start.",
+    "publish": "Check Steam ownership, the Workshop agreement and the attempt record. Never retry an uncertain result blindly; obtain explicit approval.",
     "error": "Locate the first error in context and map it to the failing stage before changing code or settings.",
     "warning": "Review warnings for real issues, but do not treat every warning as a failed test.",
+}
+
+# Structured Studio error codes mapped to a triage category.
+ERROR_CODE_CATEGORY = {
+    "ARGUMENT_INVALID": "error",
+    "PROJECT_NOT_FOUND": "error", "PROJECT_NOT_CONFIGURED": "error",
+    "SETTING_UNKNOWN": "error", "SETTING_INVALID": "error",
+    "SOURCES_INVALID": "build", "CONFIG_INVALID": "build",
+    "DEPENDENCY_MISSING": "build", "RESOURCE_MISSING": "warning",
+    "TOOLS_MISSING": "build", "SIGNING_REQUIRED": "signature", "SIGNING_FAILED": "signature",
+    "BUILD_FAILED": "build", "PBO_INVALID": "build", "PACKAGE_STALE": "build",
+    "TEST_NOT_READY": "fatal", "SERVER_NOT_RUNNING": "fatal", "SERVER_STOP_UNSAFE": "install",
+    "OPERATION_BUSY": "error", "OPERATION_TIMEOUT": "error",
+    "PUBLICATION_BLOCKED": "publish", "PUBLICATION_UNCERTAIN": "publish",
+    "WORKSHOP_INVALID": "publish", "REMOTE_ERROR": "network", "REMOTE_UNKNOWN": "network",
+    "MODEL_INVALID": "build", "MODEL_NOT_FOUND": "error", "MODEL_EXPORT_FAILED": "build",
+    "BLENDER_MISSING": "build", "P3D_INVALID": "build", "TEXTURE_FAILED": "build",
+    "LOG_NOT_FOUND": "error", "FILE_NOT_FOUND": "error", "PATH_INVALID": "install",
+    "PERMISSION_DENIED": "install", "JSON_INVALID": "error", "ENCODING_INVALID": "error",
+    "DEPENDENCY_PYTHON_MISSING": "error", "INTERNAL_ERROR": "error",
 }
 
 PROFILE_PATTERNS = ("*.rpt", "*.RPT", "script*.log", "error*.log", "*.RPT")
@@ -54,6 +75,26 @@ def redact(text: str) -> str:
     text = re.sub(r"(?i)(-password=)\S+", r"\1<redacted>", text)
     text = re.sub(r'(?im)(^\s*password\s*=\s*")[^"]*(")', r"\1<redacted>\2", text)
     return text
+
+
+def structured(line: str):
+    """Return a triage category for a Studio JSONL error event, else None."""
+    stripped = line.strip()
+    if not stripped.startswith("{") or '"errorCode"' not in stripped:
+        return None
+    try:
+        payload = json.loads(stripped)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    code = str(payload.get("errorCode") or "").upper()
+    category = ERROR_CODE_CATEGORY.get(code)
+    if category is None:
+        return None
+    message = str(payload.get("message") or payload.get("text") or stripped)
+    stage = payload.get("stage")
+    return {"category": category, "errorCode": code, "stage": stage, "message": message}
 
 
 def read_window(path: Path) -> tuple[str, bool]:
@@ -95,6 +136,22 @@ def scan(path: Path) -> tuple[list[dict], bool]:
         line = raw_line.strip()
         if not line:
             continue
+        event = structured(line)
+        if event:
+            safe = redact(event["message"])
+            findings.append({
+                "file": str(path),
+                "line": number,
+                "lineRelativeToWindow": number if tail else None,
+                "category": event["category"],
+                "errorCode": event["errorCode"],
+                "stage": event["stage"],
+                "text": safe[:1000],
+                "advice": ADVICE[event["category"]],
+            })
+            if len(findings) >= MAX_FINDINGS:
+                break
+            continue
         category = None
         for name, pattern in PATTERNS:
             if pattern.search(line):
@@ -117,7 +174,7 @@ def scan(path: Path) -> tuple[list[dict], bool]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Read-only DayZ Mod Studio log triage")
+    parser = argparse.ArgumentParser(description="Read-only DayZ Mod Studio log triage (text patterns and structured errorCode events)")
     parser.add_argument("--log", action="append", help="specific log file (repeatable)")
     parser.add_argument("--profile-dir", action="append", help="DayZ profiles directory (repeatable)")
     parser.add_argument("--json", action="store_true", help="JSON output")
@@ -140,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         all_findings.extend(findings)
         scanned.append({"file": str(path), "findings": len(findings), "tail": tail})
 
-    severity = [item for item in all_findings if item["category"] in ("fatal", "error", "build", "install", "signature", "network")]
+    severity = [item for item in all_findings if item["category"] in ("fatal", "error", "build", "install", "signature", "network", "publish")]
     counts = {}
     for item in all_findings:
         counts[item["category"]] = counts.get(item["category"], 0) + 1
@@ -157,7 +214,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("Files scanned: %d; findings: %d; error-like: %d" % (len(scanned), len(all_findings), len(severity)))
         for item in payload["findings"]:
-            print("%s:%d [%s] %s" % (item["file"], item["line"], item["category"], item["text"]))
+            label = item["category"]
+            if item.get("errorCode"):
+                label = f"{item['errorCode']} · {item['category']}"
+            print("%s:%d [%s] %s" % (item["file"], item["line"], label, item["text"]))
             print("  -> %s" % item["advice"])
         if len(all_findings) > len(payload["findings"]):
             print("... %d more findings; use --json or raise --max-findings" % (len(all_findings) - len(payload["findings"])))

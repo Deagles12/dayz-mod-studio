@@ -53,8 +53,18 @@ Anything else is rejected per file.
 - No CLI controls for resolution, compression, mipmaps, or channel packing.
 - Overwriting a source is never intentional: output always goes to a fresh folder.
 
+## Failure shape
+
+- Per-file failures live in the `errors[]` array of the successful result; the
+  command exits 1 and converts the rest.
+- A setup failure (missing Tools, no files, bad output directory) raises a
+  terminal `TEXTURE_FAILED`/`ARGUMENT_INVALID` diagnostic with `errorCode`,
+  `stage=texture`, `severity` and `suggestedAction`.
+- Inspect both the terminal event and `errors[]`; the exit code alone does not
+  say how many files converted.
+
 ## Source anchors
 
-- `backend/texture_export.py` lines 1–70.
-- `backend/sidecar.py` lines 938–1011.
-- `backend/export_folders.py`.
+- `backend/texture_export.py` — `convert_textures`, extensions, magic checks.
+- `backend/sidecar.py` — `textures` parser and handler.
+- `backend/export_folders.py` — default and selected output roots.
