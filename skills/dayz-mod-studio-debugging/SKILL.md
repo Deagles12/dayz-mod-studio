@@ -1,152 +1,110 @@
 ---
 name: dayz-mod-studio-debugging
-description: "Diagnose DayZ Mod Studio failures by locating the first failing stage, reading operation/RPT/script logs, and classifying build, install, startup, dependency, and runtime errors. Use when a command fails, a server never becomes ready, or the user asks why a mod does not load."
-compatibility: "Windows 10/11, DayZ Mod Studio 2.3.x, local operation logs and/or server profile logs. Read-only. Some failures require the app's build/test commands to reproduce."
+description: "Use when a Studio command fails, exits non-zero, or a local test never becomes ready. Triage by the structured fields errorCode, stage, file, line, severity and suggestedAction, read operation and profile logs, and route the minimal fix to the owning skill."
+compatibility: "Windows 10/11. Studio 2.4.0. Read-only triage; reproducing a failure may run build, test or doctor commands. Logs can contain secrets and player data."
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
   upstream: "https://github.com/Deagles12/dayz-mod-studio"
+  audited: "2.4.0"
 ---
 
-# Debugging and log triage
+# Debugging and structured error triage
 
 ## Purpose
 
-Find the **first** failure and map it to the responsible layer instead of guessing from the final error. Distinguish:
-
-`text
-configuration -> build/tool/signing -> install/transaction -> server start -> CE/mission readiness -> client/network -> gameplay
-`
-
-The app records evidence at each layer. Use it.
+Find the **first** failing stage and fix it there. Studio 2.4.0 turns every
+failure into data: `errorCode`, `stage`, `file`, `line`, `severity`,
+`suggestedAction`. Start from those fields, not the last human line. Shared
+constants: [`../_shared/studio-facts.md`](../_shared/studio-facts.md).
 
 ## Activate when
 
-- A CLI command exits non-zero or reports `status=failed`.
-- A test server never becomes ready.
-- The user shares an error/log and asks what to fix.
-- The cause of a failed build/install/deploy is unclear.
+- A command exits non-zero, reports `status=failed`, or emits `event=error`.
+- A test server never becomes ready or dies after starting.
+- The user shares a log/error and asks what to fix.
 
-Route code fixes back to the relevant skill. This skill does not invent fixes for unknown source code.
+Code fixes belong to the owning skill; this skill locates and classifies only.
 
-## Dependencies
+## Triage order
 
-- Read access to the project and machine state.
-- Ideally the operation JSON/log from `history`, `logs`, or the failing command.
-- Access to `profiles` for engine/script logs.
-- No network or DayZ process requirement for static triage.
+1. **Structured fields first.** `stage` names the layer; `file`/`line` name the
+   source; `suggestedAction` is the product's next step.
+2. **Operation report.** `history` returns up to 20 reports: `action`, `status`,
+   `phase`, `built`, `signed`, `installed`, `serverReady`, `clientLaunched`.
+3. **Operation log.** `logs --list`, then `logs --operation ID --tail N`.
+4. **Engine evidence.** RPT, `script*.log`, `error*.log`; only lines appended
+   after the test baseline count for readiness.
+5. **Exit code.** Exit 1 can carry a useful `result`; exit 2 is argument syntax.
+
+Codes, stages and readiness map: [`references/error-catalog.md`](references/error-catalog.md).
 
 ## Procedure
 
-### 1. Establish the failing command and stage
+### 1. Capture the failing command
 
-Ask for the exact command (or result JSON), exit code, and timestamp. If absent, inspect recent operations:
+```powershell
+& $backend --project "D:\Mods\MyMod" --json logs --list
+```
 
-~~~powershell
-& $backend --project "D:\Mods\MyMod" --json history
-& $backend --project "D:\Mods\MyMod" --json logs
-& $backend --project "D:\Mods\MyMod" --json status
-~~~
+Global flags go before the command. Reproduce once with `--json` and keep the JSONL.
 
-`history` returns up to 20 operation reports. Read the newest matching report first. Use:
+### 2. Read the structured failure
 
-- `action` — quick/build/test/deploy/launch/retry/rollback/publish/remote.
-- `status` — complete/failed.
-- `phase` — last progress stage (0 settings, 1 build, 3 install, 4 server startup, 5 client/workshop).
-- `built`, `signed`, `installed`, `serverReady`, `clientLaunched`.
-- `error` and `log`.
+- `errorCode` is the stable key; look it up before reading prose.
+- `stage` selects the layer and owning skill; the catalog lists every value.
+- `file`/`line` point at config.cpp, a PBO input, a model or a log source.
+- `severity=warning` may not fail the command; `error` does.
+- Do not call a late client error a build failure if `built=true` and
+  `serverReady=true`.
 
-Do not treat a late "client failed" error as a build failure if `built=true` and `serverReady=true`.
+### 3. Read the matching log
 
-### 2. Read the operation log
-
-`logs` returns only the newest operation log. For older reports, open the `log` path from the operation JSON. Search for:
-
-- first `[ERROR]` / exception / "exited with code";
-- first fatal readiness pattern;
-- last successful phase marker;
-- source changed / signature / key collisions.
-
-Use the bundled script for a bounded first-pass:
-
-~~~powershell
-python scripts/triage_logs.py --log "C:\...\logs\2026...log" --json
+```powershell
+& $backend --project "D:\Mods\MyMod" --json logs --operation 20261130-120000-aaaaaaaa --tail 200
 python scripts/triage_logs.py --profile-dir "D:\DayZServer\profiles" --json
-~~~
+```
 
-The script is read-only, reports candidate findings with line numbers, and exits 1 when it finds error-like lines. It is a filter, not proof; verify against the source and full context.
-
-### 3. Classify
-
-| Class | Signature evidence from this app | Likely fix |
-|---|---|---|
-| Configuration | `Required setting is empty`, invalid port/timeout, non-loopback address | Correct `config`; rerun `status`. |
-| Source validation | no CfgPatches, addon outside project, duplicate PBO, links, private key in source | Fix project layout/names; see build skill. |
-| Tooling | AddonBuilder/DSSignFile/DSCheckSignatures not found | Set `tools` to the real DayZ Tools root. |
-| Signing | key stem/extension mismatch, no signature, DSCheckSignatures failure | Use a matching existing pair; do not disable signing blindly. |
-| AddonBuilder | output has error line, missing/empty PBO | Read full AddonBuilder output; fix source. |
-| Install | path overlap, Workshop target, key conflict, file lock, permission | Fix target/key; never force-delete. |
-| Server startup | exited with code N, cannot load mission, missing addons, Virtual Machine Exception, termination | Fix config/dependencies/scripts; inspect RPT and script log. |
-| Readiness | timeout, no CE init, no mission, UDP not owned by PID | Verify mission/config, port conflicts, CE/profiles, startup logs. |
-| Client/network | client process launch error, connection not proven | Check client path/args; verify in-game; do not claim success. |
-| Publication/remote | Steam prerequisites or SSH/remote checks | Route to Workshop/remote skills. |
+The helper is read-only, prints line numbers, recognizes structured `errorCode`
+events and exits 1 on error-like findings. It is a filter, not proof.
 
 ### 4. Fix at the right layer
 
-- Do not edit generated PBOs or manifests.
-- Do not delete target folders to clear a lock.
-- Do not disable signing or skip validation to mask a source problem.
-- Do not change `timeout` before determining whether startup is progressing.
-- For script compile errors, fix the first compile error; later errors may be cascading.
-- For missing addons, fix `requiredAddons` and dependency configuration, not the load order by renaming folders.
-- For key conflicts, use a unique key pair; never overwrite a server key.
+- `SOURCES_INVALID`/`CONFIG_INVALID`/`DEPENDENCY_MISSING`: fix layout,
+  `config.cpp`, `CfgPatches` and `requiredAddons`, not load order.
+- `TOOLS_MISSING`/`SIGNING_FAILED`: real Tools root, matching key pair; never
+  disable signing to hide a source error.
+- `BUILD_FAILED`/`PBO_INVALID`/`PACKAGE_STALE`: first AddonBuilder error; rebuild.
+- `TEST_NOT_READY`: fix the first fatal line; raising `timeout` is not a fix.
+- `SERVER_STOP_UNSAFE`/`OPERATION_BUSY`: stop only Studio PIDs; never `taskkill`
+  or delete the lock. `PUBLICATION_BLOCKED`: respect the veto; inspect Steam.
 
-### 5. Verify the fix
+### 5. Verify
 
-Rerun the smallest command that can prove the fix:
+Rerun the smallest proving command: `doctor`/`status` for config, `validate` for
+source, `build` for package, `deploy` for install, `update` for startup, and
+`model validate` for a model. A fix is verified only when that stage passes.
 
-- config → `status`;
-- build/sign → `build`;
-- install → `deploy`;
-- startup → `update`;
-- client → `launch` only when needed.
+## High-frequency signatures
 
-Report the new build ID/readiness evidence. A fix is not verified because the error text disappeared; the relevant stage must pass.
-
-## Common examples
-
-### AddonBuilder output says error but exits 0
-
-The app scans output for `[ERROR]`, `error:`, `error 123`, or `build failed` and fails. Fix the reported source issue; do not parse only the process exit code.
-
-### Server starts then shuts down
-
-Look for `[Server] :: termination in:` and preceding RPT lines. Check server config/mission first. Do not restart repeatedly without a fix.
-
-### CE init never appears
-
-Look for mission load errors, missing dependencies, compile failures, and profile/config path mistakes. Confirm the configured `profiles` is the one being read.
-
-### UDP port conflict
-
-The app refuses if the port is owned before startup. If a failed test left a server running, the next operation may stop it only if it matches the configured test profile. Ask the user before killing anything else.
-
-### Works but only on the client
-
-Server-only dependencies belong in `server_only`; shared ones in `base`. Do not put the current mod in either list.
+| Field | Pattern | First move |
+|---|---|---|
+| `BUILD_FAILED` | AddonBuilder error, empty PBO | Open log; fix first build error. |
+| `PACKAGE_STALE` | sources changed after build | Rebuild, then deploy. |
+| `TEST_NOT_READY` | no CE/Hive init, timeout, UDP busy | Read RPT/script tail; fix startup. |
+| `MODEL_INVALID` | bad P3D LOD/texture | Re-export; run `model validate`. |
+| `TEXTURE_FAILED` | ImageToPAA error | Retry failed files after fixing input. |
+| `REMOTE_UNKNOWN` | SSH timeout, exit 255 | Inspect the host before retrying. |
 
 ## Safety
 
-- Logs may contain passwords, Steam IDs, IPs, and player data. Redact when sharing.
-- Do not expose SSH passwords/tokens; this app uses keys/agent only.
-- Do not run destructive cleanup or kill unrelated processes during triage.
-- Do not claim a root cause without evidence from the failing layer.
-- Do not publish after a fix unless the user explicitly authorizes it.
+- Logs may contain passwords, Steam IDs, IPs and player data; redact when sharing.
+- Do not disable signing, skip validation or delete targets to mask a failure.
+- `server stop` only stops Studio-owned PIDs. Never kill unrelated DayZ processes.
+- Do not publish or deploy to production without explicit approval.
+- Do not claim a root cause without evidence from the failing stage.
 
 ## Source anchors
 
-- Operation reports/next steps: `backend/sidecar.py` lines 436–454, 462–623.
-- Readiness/fatal patterns: `backend/pipeline.py` lines 794–838.
-- Build errors: `backend/pipeline.py` lines 407–549.
-- Local test: `backend/test_workflow.py`.
-- Script: `scripts/triage_logs.py`.
-- Reference: `references/error-catalog.md`.
+- `backend/errors.py` — codes, stages, severity, suggested actions.
+- `backend/sidecar.py`, `backend/pipeline.py`, `backend/test_workflow.py`;
+  [`references/error-catalog.md`](references/error-catalog.md), `scripts/triage_logs.py`.

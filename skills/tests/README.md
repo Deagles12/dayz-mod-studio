@@ -24,11 +24,12 @@ On Linux, the Bash scripts can be checked with `bash -n install.sh uninstall.sh 
 | Area | Test |
 |---|---|
 | Agent Skills frontmatter | YAML parses; `name` is lowercase kebab-case, <=64 characters, has no `--`, and matches its directory; `description` <=1024; `compatibility` <=500; `metadata` is string-to-string |
-| Pack structure | Exactly 11 expected skills; every skill has `references/`; the router names every skill |
+| Pack structure | Exactly 16 expected skills; every skill has `references/`; the router names every skill; `SKILL.md` <=120 lines |
 | Links | Every relative Markdown link in every pack document resolves; code spans and fenced blocks are ignored |
 | Duplication | No duplicate level-2 headings or repeated multi-line code blocks inside one Markdown file |
-| CLI parity | Parses the `ACTIONS` map in the real `backend/console.py`; every action plus `textures` appears in the router and CLI contract; `test` alias and global flags are documented |
-| Helper syntax | Every Python helper compiles; `studio.py`, `find_studio.py`, and `triage_logs.py` answer `--help` |
+| CLI parity | Runs `backend/contract.py`; every contract command appears in the shared facts and CLI contract; the router mentions the new commands; `--no-publish` and key error codes are documented |
+| Helper syntax | Every Python helper compiles; every helper under `dayz-mod-studio*/scripts/` answers `--help` |
+| Version alignment | `_shared/studio-facts.md` names the same Studio version as `backend/version.py` |
 | Manifest helper | Add, get, list, version, duplicate suppression, and remove round trip |
 | Negative fixtures | A bad skill name and a broken relative link are rejected |
 | Windows installers | Copy and junction installs, `update.ps1`, uninstall, third-party preservation, unowned-target refusal, and dry-run writes nothing |
@@ -40,8 +41,8 @@ Audit host: Windows, Python 3.10.0, PyYAML 6.0.3, PowerShell 7.6.10.
 
 | Command | Result |
 |---|---|
-| `python tests/validate_skills.py` | `OK: 11 skills validated` |
-| `python -m unittest discover -s tests -v` | `Ran 14 tests ... OK (skipped=1)` |
+| `python tests/validate_skills.py` | `OK: 16 skills validated` |
+| `python -m unittest discover -s tests -v` | Recorded after the 2.0.0 run in the final report |
 | `pwsh -NoProfile -File tests/test_installers.ps1` | `Installer tests: PASS (copy, link, update, uninstall, refusal, dry-run)` |
 
 The one skipped unit test is `ShellSyntaxTests`. Git Bash on this host fails with `couldn't create signal pipe, Win32 error 5` and WSL returns `Access is denied`, so `bash -n` could not run. The three Bash scripts were reviewed statically; this is recorded as not executed, not as a pass.

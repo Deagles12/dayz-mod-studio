@@ -1,153 +1,134 @@
-# DayZ Mod Studio CLI contract (2.3.7)
+# CLI contract (Studio 2.4.0)
 
-Audited from `backend/sidecar.py`, `backend/pipeline.py`, `backend/test_workflow.py`, `backend/quick_build.py`, and `src-tauri/src/main.rs`.
+This reference explains semantics; the canonical command list, flags, error
+codes and versions come from `dayz-backend.exe --json contract`. If this file
+and the installed build disagree, the installed build wins for that machine.
 
-## Invocation
+## Invocation rules
 
 ```text
-dayz-backend.exe [GLOBAL FLAGS] COMMAND [COMMAND FLAGS]
-dayz-mod-studio.exe --cli [GLOBAL FLAGS] COMMAND [COMMAND FLAGS]
+dayz-backend.exe [GLOBAL] COMMAND [FLAGS]
+dayz-mod-studio.exe --cli [GLOBAL] COMMAND [FLAGS]
 ```
 
-`dayz-mod-studio.exe` launches the GUI when it receives **no** arguments. `--cli` is stripped and all remaining arguments are forwarded to the bundled backend. Run the backend directly when possible; it gives clearer process ownership and exit codes.
+Global flags: `--project DIR`, `--recent`, `--language en|uk`, `--json`,
+`--verbose`, `--no-publish`.
 
-### Global flags
+- `argparse` uses `allow_abbrev=False`: flags and commands must be exact.
+- Put global flags before the command. The one exception is `--no-publish`,
+  which is stripped anywhere in argv and also honours
+  `DAYZ_STUDIO_NO_PUBLISH=1`.
+- `dayz-mod-studio.exe` with no arguments opens the GUI; `--cli` is removed and
+  the remaining argv is forwarded to the bundled backend.
+- Without `--project` or `--recent`, project commands use the current directory.
 
-| Flag | Meaning | Rules |
-|---|---|---|
-| `--project DIR` | Project source root | Must precede the command. Mutually exclusive with `--recent`. |
-| `--recent` | Last project opened in this installation's GUI | Per-install file, not global. Must precede the command. |
-| `--json` | One JSON object per line | Must precede the command. Recommended. |
-| `--verbose` | Stream log text in non-JSON mode | No effect on JSON events, which already include `log`. |
-| `--language en|uk` | Output language | Also accepted before the command only. |
-
-`argparse` is created with `allow_abbrev=False`; commands and flags must be exact. A global flag placed after the command is rejected by that subcommand unless it has the same option (it normally does not).
-
-Without `--project` or `--recent`, non-texture commands use the current working directory as the project. A directory merely existing is not enough: project settings must be configured and validated.
-
-## JSON Lines
-
-With `--json`, every line is an independent JSON object:
+## JSONL events
 
 ```json
-{"event":"progress","stage":2,"label":"Packing PBOs"}
+{"event":"progress","stage":2,"label":"Building PBO files"}
 {"event":"log","text":"AddonBuilder ..."}
 {"event":"result","value":{...}}
-{"event":"error","text":"human-readable failure"}
+{"event":"error","errorCode":"BUILD_FAILED","stage":"build","file":"config.cpp",
+ "line":42,"severity":"error","suggestedAction":"...","message":"...","text":"..."}
 ```
 
-- `progress.label` may be a string or (in non-JSON formatting) a translation tuple; JSON normally contains a string.
-- `log` events appear during an operation. Do not treat any log line containing "error" as fatal by itself; use the final result and exit code.
-- Exactly one terminal `result` or `error` is expected for a normal command, but partial texture conversion still returns a `result` with `errors` and exits 1.
-- If stdout is not valid UTF-8, decode with replacement. Do not discard malformed lines silently; preserve them as diagnostics.
-- `--verbose` does not make `--json` emit raw non-JSON text. Keep JSON parsing.
-- Progress/log events can be very numerous. Summarize but keep the complete stream if diagnosing.
+- Exactly one terminal `result` or `error` is expected, except partial texture
+  conversion, which returns `result` with `errors` and exits 1.
+- `log` text containing "error" is not automatically fatal; use the terminal
+  event and exit code.
+- Do not discard malformed lines; preserve them as diagnostics.
+- Human mode (without `--json`) prints translated messages and a `Next` hint.
 
-### Exit codes
+## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Operation reports `status: "complete"`, or a read-only command succeeded, or textures had no per-file errors. |
-| `1` | Any exception, unknown setting, failed check, incomplete build/test/deploy/publish/remote operation, or at least one texture conversion error. |
+| `0` | Read-only success, `status: complete`, or textures with no per-file errors. |
+| `1` | Structured failure or incomplete operation; a useful result may still exist. |
+| `2` | Argument syntax error from argparse. |
 
-An exit 1 can still have a `result` event with useful fields (especially textures, build reports, and uncertain Workshop/remote outcomes). Parse before concluding.
+## Command semantics
 
-## Command matrix
-
-Commands that build, install, test, deploy, publish, or create need a configured project. Read-only commands (`status`, `history`, `logs`, `config`, `steam-owner`, `workshop-check`) can run against an existing project directory before every check passes; `config` may show defaults. `keys` needs a project directory and DayZ Tools. `textures` can run without a project. None of these is a machine-wide settings editor.
-
-| Command | What it actually does | Durable evidence | Does **not** do |
+| Command | Does | Evidence | Does not |
 |---|---|---|---|
-| `status` | Evaluates readiness and returns commands, builds, checks, publication, dependencies, backups, logs | No new artifact | Build, install, start server |
-| `history` | Last 20 operation records | No | Show full logs |
-| `logs` | Newest state log, up to last 500 KB | No | Aggregate all logs or tail a live server |
-| `config` | List keys, `--get KEY`, or `--set KEY VALUE` repeated | `project.json` after `--set` | Set unknown keys; infer booleans from arbitrary text |
-| `keys NAME` | Runs `DSCreateKey.exe` into state `signing/NAME` | `.bikey`, `.biprivatekey` | Overwrite an existing pair; configure it automatically |
-| `build` | Validates sources, runs AddonBuilder, signs/verifies, writes manifest | `builds/<id>/manifest.json`, package, checkpoint | Install, start server, test |
-| `quick` | Build + sign + copy into configured local folders | `quick-ready.json` | Start a test server, save `tested.json`, publish |
-| `deploy` | Verifies and installs the last package; stops the matching local test server first | `deployment.json` | Build or start a server |
-| `launch` | Starts the locally installed package server and attempts to start the client (it forces the client; `open_dayz` is ignored) | Server process/session; may save tested state | Build or install |
-| `update` / `test` | Build + install + start server + CE/UDP readiness (+ optional client/publish) | `tested.json` only after complete readiness | Prove gameplay correctness |
-| `retry` | Resumes an interrupted update from `retry.json` | Updated checkpoints | Retry a changed source tree |
-| `rollback` | Restores the previous local install recorded in `previous.json` | Restored targets, cleared checkpoints | Roll back remote or Workshop |
-| `remote` | Deploys selected built package over SSH/SFTP | `remote-ready.json` or staging manifest | Build a package; deploy changed sources not built |
-| `remote-check` | Verifies SSH/systemd/sudo/remote tool prerequisites | No package change | Upload or restart |
-| `steam-owner` | Reads active Steam user | No | Validate Workshop item |
-| `workshop-check` | Checks item is DayZ and owned by active user | No | Create or publish |
-| `create-workshop` | Creates a Workshop item from the current package and configured first-item metadata, then publishes unless the agreement blocks it | `workshop-draft.json`, item ID saved | Create without preview/title/description; skip explicit publication approval |
-| `publish` | Publishes the tested/current package | `workshop-confirmed.json` on confirmation | Publish untested package |
-| `retry-publish` | Retries an uncertain/failed publication of the same package | Confirmation or failure record | Repackage changed sources |
-| `textures` | Batch converts 1–100 images | New `export-*` folder | Modify sources in place |
+| `contract` | Prints version, commands, capabilities, error codes, MCP manifest (`--mcp`, `--write DIR`) | stdout / JSON files | Change anything |
+| `doctor` | Read-only checks of Python, state, tools, server/client, config, Blender, disk, project | JSON checks | Fix anything |
+| `validate` | Structural config/class/CfgPatches/requiredAddons/resource/prefix checks | JSON issues | Replace a game test |
+| `model` | `export` GLB to visual P3D; `validate` MLOD/ODOL structure | export folder / JSON | Author collision LODs |
+| `server` | `status`, `stop`, `force-stop` for Studio-owned processes | process state | Touch unrelated DayZ sessions |
+| `logs` | Latest log, `--list`, `--operation ID`, `--tail N` | text/JSON rows | Aggregate arbitrary files |
+| `status` | Readiness, selected build, checks, publications, logs | JSON | Build or install |
+| `history` | Last 20 operation records | JSON | Show log bodies |
+| `config` | List keys, `--get KEY`, `--set KEY VALUE` (repeatable) | `project.json` | Set unknown keys |
+| `keys` | Create a `.bikey`/`.biprivatekey` pair in state | key paths | Configure the pair |
+| `build` | Build, sign, verify, write manifest and checkpoint | `builds/<id>/manifest.json` | Install or test |
+| `quick` | Build, sign, install into configured local folders | `quick-ready.json` | Start a test server |
+| `update` | Build, install, start server, wait for readiness, optional publish | `tested.json` after readiness | Prove gameplay |
+| `deploy` | Install the last verified package; stops the matching test server first | `deployment.json` | Build or start a server |
+| `launch` | Start the locally installed package and try to launch the client | session state | Build or install |
+| `retry` | Resume an interrupted update from `retry.json` | checkpoints | Retry changed sources |
+| `rollback` | Restore the previous local installation | restored targets | Roll back remote/Workshop |
+| `remote` | Deploy the selected verified build over SSH/SFTP | `remote-ready.json` | Build or deploy unbuilt sources |
+| `remote-check` | Verify SSH/systemd/sudo/remote tools | checks | Upload or restart |
+| `steam-owner` | Read the active SteamID64 | account | Validate an item |
+| `workshop-check` | Confirm the item is DayZ and owned by the active user | item status | Create or publish |
+| `publish` | Publish the verified package | `workshop-confirmed.json` | Publish an untested package |
+| `create-workshop` | Create the first item, then publish unless the agreement blocks it | draft and item ID | Skip metadata or approval |
+| `retry-publish` | Retry a failed publication of the same package | status record | Repackage changed sources |
+| `textures` | Convert 1-100 images, or `--show-output` | `export-*` folder | Modify sources in place |
 
-## Command flags
+## Flags that are easy to misuse
 
-```powershell
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json build
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json deploy
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json launch
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json update
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json update --help
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json remote --build-id 20261115-112233-aaaabbbb
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json remote-check
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json retry
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json rollback
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json config --get addons
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json config --set sign true --set shared true
-.\dayz-backend.exe --project "D:\Mods\MyMod" --json keys my_signing_key
-```
+- `--build-id` belongs only to `remote`.
+- `--get` / `--set` belong only to `config`; each `--set` takes exactly two
+  values. Existing booleans accept only `true`/`false`.
+- `--list`, `--operation`, `--tail` belong only to `logs`.
+- `--strict` belongs to `doctor` and `validate`.
+- `--addon` belongs only to `validate` and may repeat.
+- `--yes` is required for `server force-stop`.
+- `--output`, `--tools`, `--show-output`, `--open` belong only to `textures`.
+- `model export PATH [--output DIR]`; `model validate PATH`.
+- `--no-publish` is valid for `update`, `publish`, `create-workshop`,
+  `retry-publish` and `remote`; on operations it overrides saved settings.
 
-Only `remote` has `--build-id`. Only `config` has `--get`/`--set`. Only `keys` takes a name. Only `textures` has `--output`, `--tools`, `--show-output`, `--open`, and file arguments. Do not attach these to other commands.
+## Structured errors
 
-`config --set` takes exactly two values per `--set`, and may be repeated. Existing booleans accept only `true` or `false` (case-insensitive); other keys are stored as strings. Unknown keys fail. `--set` validates the project and saves before returning. `config` without `--set` does not save.
+Fields: `errorCode`, `stage`, `file`, `line`, `severity`, `suggestedAction`,
+`message`; legacy `text` is kept. An operation report flattens the same fields.
+Frequent codes:
 
-## Global flags with `textures`
-
-`textures` is special:
-
-- It can run without a project, using machine `environment.json` for DayZ Tools.
-- With `--project`, it uses that project's `tools` setting.
-- `--tools` overrides the tools directory for this run.
-- 1–100 files are required unless `--show-output` is used.
-- `--show-output` returns the output folder and writes no files; combining it with files is an error.
-- `--output` must name an existing directory. The converter creates a fresh `export-<random>` child inside it.
-- `--open` calls the Windows shell open on the result folder; it is inappropriate on headless hosts.
-- Partial failures produce exit 1 and a result containing successful `files` and failed `errors`.
-
-## Stable report fields
-
-Operation results are the report dictionary from `backend/sidecar.py`. Useful fields include:
-
-`action`, `date`, `phase`, `status`, `warnings`, `built`, `signed`, `installed`, `serverReady`, `clientLaunched`, `connected`, `buildId`, `files`, `log`, `error`, `seconds`, `next`, `workshopStatus`, `remote`, `staging`, `olderBuild`.
-
-Do not depend on fields a given run did not reach. `serverReady` true means the readiness algorithm passed, not that the mod is functionally correct. `connected` is not proof of in-game success.
+| Code | Typical cause | First action |
+|---|---|---|
+| `PROJECT_NOT_FOUND` / `PROJECT_NOT_CONFIGURED` | wrong root or no setup | fix `--project` or configure `addons` |
+| `SETTING_UNKNOWN` / `SETTING_INVALID` | guessed key or bad type | read `config` keys and the contract |
+| `SOURCES_INVALID` / `CONFIG_INVALID` | no CfgPatches, bad braces/classes | run `validate`, fix the first line |
+| `DEPENDENCY_MISSING` | unavailable `requiredAddons` / base/server_only | install/subscribe or remove the entry |
+| `RESOURCE_MISSING` | `.p3d/.paa/.rvmat` not found locally | add the file or fix the path |
+| `TOOLS_MISSING` / `SIGNING_REQUIRED` | DayZ Tools or key pair missing | configure tools/keys |
+| `BUILD_FAILED` / `PBO_INVALID` | AddonBuilder or prefix failure | read the first log error, rebuild |
+| `PACKAGE_STALE` | sources changed after build | rebuild |
+| `TEST_NOT_READY` | server/CE/UDP gate failed | inspect readiness and RPT |
+| `SERVER_STOP_UNSAFE` | process ownership mismatch | stop from the GUI or close the session |
+| `OPERATION_BUSY` / `OPERATION_TIMEOUT` | lock or slow host | wait, inspect log, retry once |
+| `PUBLICATION_BLOCKED` | `--no-publish` veto | get explicit approval first |
+| `PUBLICATION_UNCERTAIN` / `WORKSHOP_INVALID` | Steam timeout, ownership/tag | inspect Steam before retrying |
+| `REMOTE_ERROR` / `REMOTE_UNKNOWN` | SSH/systemd/unknown result | run `remote-check`, inspect server |
+| `MODEL_INVALID` / `P3D_INVALID` / `MODEL_NOT_FOUND` | structural model issue | fix or re-export; ODOL is header-only |
+| `BLENDER_MISSING` / `MODEL_EXPORT_FAILED` | Blender/export failure | install Blender or fix the GLB |
+| `LOG_NOT_FOUND` | missing operation/log | `logs --list`, choose an existing ID |
+| `INTERNAL_ERROR` | unexpected exception | rerun with `--json --verbose`, attach log |
 
 ## Common invocation mistakes
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `unrecognized arguments: --json` | `--json` after the subcommand | Move all global flags before the command. |
-| `Project directory not found` | Relative path resolved from the wrong directory | Pass an absolute project path or set the process working directory intentionally. |
-| `No recent project` | `--recent` used in a fresh portable copy or different install | Pass `--project`; recent selections are per installation. |
-| `Unknown setting` | `config --set` key not present in current settings | Get the key list with `config --json`; do not invent keys. |
-| Exit 1 but a result exists | Partial texture errors, incomplete/uncertain remote or Workshop result | Inspect the result and `error`; do not assume nothing happened. |
-| `Another instance ... operation` | Operation lock held by GUI/another CLI | Wait or close the other operation; do not delete the lock. |
-| Server/client processes are refused | App detected another DayZ session | Ask the user to close it; do not force-kill. |
+| `unrecognized arguments: --json` | flag after the command | put globals before it |
+| Exit 1 with a result | partial textures or uncertain remote/Workshop | inspect the result before retrying |
+| `Another instance ... operation` | operation lock held | wait or close the other Studio operation |
+| Published unexpectedly | saved `publish_workshop: true` | use `--no-publish` |
+| `No recent project` | portable/new install | pass `--project` |
 
-## Help is authoritative for the installed build
+## Help is authoritative
 
-Before using a command you have not used in this session, run:
-
-```powershell
-.\dayz-backend.exe --help
-.\dayz-backend.exe <COMMAND> --help
-```
-
-Help is generated by the installed backend. If it differs from this reference, the installed build wins for that machine, but do not extrapolate undocumented options.
-
-## Source anchors
-
-- CLI parser and event emitter: `backend/sidecar.py` lines 916–1083.
-- Operation dispatch: `backend/sidecar.py` lines 455–810.
-- Report construction: `backend/sidecar.py` lines 465–511.
-- Report → next action: `backend/sidecar.py` lines 436–452.
-- GUI/CLI forwarding: `src-tauri/src/main.rs`.
+Run `dayz-backend.exe --help` and `<COMMAND> --help` before using an unfamiliar
+command. Do not invent flags by analogy.

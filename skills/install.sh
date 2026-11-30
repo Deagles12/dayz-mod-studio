@@ -332,6 +332,9 @@ process_agent() {
         [[ -f "$source/SKILL.md" ]] || continue
         process_skill "$agent" "$root" "$source"
     done
+    if [[ -d "$pack_root/_shared" ]]; then
+        process_skill "$agent" "$root" "$pack_root/_shared"
+    fi
 }
 
 old_ifs=$IFS

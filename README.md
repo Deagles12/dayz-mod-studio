@@ -130,7 +130,7 @@ $process.ExitCode
 
 - Англійська інструкція: `skills/README.md`
 - Українська інструкція: `skills/README_UA.md`
-- Версія набору: `skills/VERSION`
+- Версія набору: `skills/VERSION` (2.0.0: 16 skills, спільні факти, валідація модів, залежності, vanilla API, розробка Studio)
 - Історія змін: `skills/CHANGELOG.md`
 
 Встановлення у Windows (PowerShell 7+):
@@ -150,6 +150,29 @@ chmod +x skills/install.sh skills/update.sh skills/uninstall.sh
 Інсталятор типово створює junction/symlink на єдине джерело, за потреби — копію. Він веде маніфест власності й не видаляє чужі skills. Оновлення — `update.ps1`/`update.sh`, безпечне видалення — `uninstall.ps1`/`uninstall.sh`. Деталі, цільові папки та обмеження описані в `skills/README_UA.md`.
 
 Публікація у Workshop і розгортання на продакшн-сервері потребують явного дозволу. Набір не замінює перевірку геймплею в грі.
+
+### Agent Ready (2.4.0)
+
+CLI тепер має машинозчитуваний контракт, структуровані помилки та команди для автономної перевірки.
+
+```powershell
+.\dayz-backend.exe --json contract                 # версія, команди, можливості, коди помилок
+.\dayz-backend.exe --json contract --mcp           # маніфест майбутнього MCP-сервера
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --json doctor
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --json validate
+.\dayz-backend.exe --json model validate 'D:\Mods\MyMod\addons\x\data\box.p3d'
+.\dayz-backend.exe --json model export 'D:\Models\box.glb' --output 'D:\Exports'
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --json server status
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --json logs --list
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --json logs --operation 20261130-120000-aaaaaaaa --tail 100
+.\dayz-backend.exe --project 'D:\Mods\MyMod' --no-publish --json update
+```
+
+- `--no-publish` (або `DAYZ_STUDIO_NO_PUBLISH=1`) гарантовано вимикає публікацію у Workshop, навіть якщо `publish_workshop` збережено як `true`.
+- Кожна помилка містить `errorCode`, `stage`, `file`, `line`, `severity`, `suggestedAction`; людський `text` збережено для сумісності.
+- `validate` перевіряє структуру `config.cpp`, класи, `CfgPatches`, `requiredAddons`, `$PBOPREFIX$` і шляхи до `.p3d/.paa/.rvmat`.
+- `server stop` зупиняє лише процеси, записані цією інсталяцією Studio; `force-stop` вимагає `--yes`.
+- Контракт версіонований: `backend/contracts/cli-v1.json` і `backend/contracts/mcp-v1.json`.
 
 ## Збірка з вихідного коду
 

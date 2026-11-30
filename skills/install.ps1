@@ -298,6 +298,10 @@ try {
         $_.Name -like 'dayz-mod-studio*' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf)
     } | Sort-Object Name)
     if ($sources.Count -eq 0) { Fail 'No skill directories with SKILL.md found beside this installer.' }
+    $shared = Join-Path $PackRoot '_shared'
+    if (Test-Path -LiteralPath $shared -PathType Container) {
+        $sources += Get-Item -LiteralPath $shared -Force
+    }
 
     $modeWasBound = $PSBoundParameters.ContainsKey('Mode')
     foreach ($agent in $selected) {

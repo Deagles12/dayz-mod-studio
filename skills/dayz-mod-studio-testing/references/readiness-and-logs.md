@@ -56,7 +56,15 @@ Does not prove:
 
 `server-console.log` captures process stdout/stderr. Engine logs are in `profiles`. Operation logs are more useful for app decisions; engine logs are authoritative for Enforce.
 
-The `logs` CLI returns the newest operation log (500 KB cap). Use filesystem reads for RPT/script/error logs. If logs contain server passwords or player data, redact them.
+The `logs` CLI returns the newest operation log (500 KB cap). Options:
+
+- `logs --list` returns operation ID, action, status, build ID and size.
+- `logs --operation ID` selects by operation ID or build ID.
+- `logs --tail N` returns only the last N lines.
+
+Use filesystem reads for RPT/script/error logs. If logs contain server passwords
+or player data, redact them. The server is left running after a successful
+`update`; stop it with `server stop` (ownership-checked) rather than taskkill.
 
 ## Checkpoints
 

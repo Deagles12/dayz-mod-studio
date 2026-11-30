@@ -100,6 +100,33 @@ Rollback echoes:
 | `unknown` | unknown | inspect target, service, staging; then decide |
 | `ready` but health command weak | installed | strengthen health check; verify manually |
 
+## Message fixes
+
+| Message | Fix |
+|---|---|
+| `Enter an SSH hostname and username.` | Plain host and POSIX user. |
+| `SSH port must be 1–65535.` | Correct the port. |
+| `Enter a canonical absolute Linux directory ...` | Real absolute path, no spaces/symlink. |
+| `Use a keys directory outside the mod directory.` | Move keys outside `<remote_mod>`. |
+| `Enter the remote systemd service and readiness command.` | `name.service` plus a health command. |
+| `SSH checks failed ...` | Ask which check failed; verify with `ssh`. Never relax host keys. |
+| `SFTP could not create and remove a staging directory.` | Fix root ownership/permissions. |
+| `SFTP transfer failed. The live mod was untouched.` | Inspect staging/disk/network. |
+| `A public key with the same filename and different content ...` | Use a unique key pair. |
+| `The remote service did not stop.` | Fix systemd/sudo; live untouched. |
+| `REMOTE_UNKNOWN` | Inspect target, service and staging before retry. |
+
+## CLI result codes
+
+- Success is `remote.status=ready` (or `uploaded` in files-only mode).
+- Any other status becomes a failed operation: `REMOTE_ERROR` for
+  `rejected`/`rolled_back`/`rollback_failed`, `REMOTE_UNKNOWN` for `unknown`
+  (SSH timeout/exit 255).
+- `remote-check` is read-only and reports `REMOTE_ERROR` when a prerequisite
+  fails; it never uploads.
+- `remote --no-publish` (or `DAYZ_STUDIO_NO_PUBLISH=1`) forces the
+  non-Workshop build choice and prevents publication side effects.
+
 ## Source anchors
 
 - `backend/remote.py` lines 13–277.

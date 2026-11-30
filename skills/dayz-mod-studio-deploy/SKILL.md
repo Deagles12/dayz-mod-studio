@@ -1,81 +1,67 @@
 ---
 name: dayz-mod-studio-deploy
-description: "Install a built DayZ Mod Studio package into local server/client folders, launch a configured local test session, and roll back the last local install. Use after build when the user wants local deployment, a quick install, launch, or recovery of the previous files."
-compatibility: "Windows 10/11, DayZ Mod Studio 2.3.x, a verified package from build, and configured local server/client paths. Rollback depends on the previous install record and its backup folder."
+description: "Use when installing a verified DayZ Mod Studio package into local server/client folders, launching it, inspecting deployment evidence, stopping the Studio-owned test server, or rolling back the previous install. Covers refreshes after a build and reverting a regression."
+compatibility: "Windows 10/11. Studio 2.4.0. Local targets must be real directories outside the project and outside Steam Workshop."
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
   upstream: "https://github.com/Deagles12/dayz-mod-studio"
+  audited: "2.4.0"
 ---
 
-# Local deploy, launch, and rollback
+# Local deployment and rollback
 
 ## Purpose
 
-Move a verified package into the configured local server/client targets with backup and atomic replacement, start the configured local server (and optionally client), and restore the immediately previous installation when needed.
+Move a verified package into local DayZ folders transactionally, prove the copy
+matches the manifest, and restore the previous install if needed. Every target
+is backed up before replacement.
 
-This is a **local, reversible** operation. It is not a remote deployment and not proof that the mod loads.
+Shared constants: [`../_shared/studio-facts.md`](../_shared/studio-facts.md).
 
 ## Activate when
 
-- A package was built and the user wants it installed locally.
-- The user asks to launch the local test server or client from an installed package.
-- A local install failed and the previous files should be restored.
-- The user asks about `deployment.json`, `previous.json`, or backup folders.
-
-Route a combined build/install/server-readiness request to `dayz-mod-studio-testing` (or automation), not here. Route remote hosts to `dayz-mod-studio-remote`.
+- The user asks to install, deploy locally, launch, stop the test server, or roll back.
+- A build succeeded and the local copy must be refreshed.
+- A regression must be reverted without rebuilding.
 
 ## Dependencies
 
-- A package built by `build`, with `package-checkpoint.json` for `deploy`.
-- For `launch`: a successful `deploy` (or `update`) with `deployment.json`.
-- Configured server/client roots and `mod` name.
-- For signed installs, a valid key; the server `Keys` folder must not contain a different key with the same name.
-- No links/junctions in targets or keys.
+- A verified package: `build` (`package-checkpoint.json`) or `quick`.
+- Configured `server`, `client`, `mod`, `shared`/`separate`, `copy_server`/`copy_client`.
+- Writable target folders that are not links and not inside Steam Workshop.
+
+## Choose the command
+
+`deploy` installs the last built package; `quick` builds and installs; `launch`
+starts an installed package; `rollback` restores the previous install;
+`server stop` stops the Studio-owned server; `status` and `logs` inspect without
+changing. None publishes to Workshop.
 
 ## Procedure
 
-### 1. Confirm the package and freshness
+### 1. Confirm package freshness
 
 ```powershell
 & $backend --project "D:\Mods\MyMod" --json status
-& $backend --project "D:\Mods\MyMod" --json history
+& $backend --project "D:\Mods\MyMod" --json config --get mod
 ```
 
-Check:
-
-- `status.packageReady` (a package checkpoint exists); if a tested/local build record exists, compare `status.localBuild.buildId`.
-- `status.sourcesChanged`. If true, the last build is stale relative to source. Ask whether to rebuild; do not silently install an old package.
-- Target configuration checks: `server`, `client`, paths, `mod`.
-
-`deploy` installs the package recorded in `package-checkpoint.json`. It does not rebuild. If no package checkpoint exists, it fails with "Create a package with build first."
+`status.sourcesChanged` and `olderBuild` mean the package predates source edits.
+Rebuild unless the user explicitly wants the older verified build.
 
 ### 2. Review targets before writing
 
-```powershell
-& $backend --project "D:\Mods\MyMod" --json config --get server
-& $backend --project "D:\Mods\MyMod" --json config --get client
-& $backend --project "D:\Mods\MyMod" --json config --get mod
-& $backend --project "D:\Mods\MyMod" --json config --get shared
-& $backend --project "D:\Mods\MyMod" --json config --get separate
-```
+Normal targets: `server/@Mod`, plus `client/@Mod` when `shared`, `separate` and
+client differs from server. Quick targets follow `copy_server`/`copy_client`.
 
-Normal `deploy` targets:
+Refuse to proceed if a target:
 
-- always `<server>/<mod>`;
-- additionally `<client>/<mod>` when `shared=true` and `separate=true` and client/server differ.
+- overlaps the source project;
+- contains a `workshop` or `!workshop` path component;
+- is a symlink/junction or not a directory;
+- duplicates or nests another target.
 
-Quick targets (from `quick`) use `copy_server` and `copy_client` instead.
-
-The app refuses:
-
-- targets inside the project source or Steam Workshop;
-- overlapping targets;
-- links, non-directories, or permissions problems;
-- a server `Keys` folder overlapping the project;
-- a conflicting existing `.bikey` with the same filename but different contents;
-- semicolons in mod paths.
-
-Do not "clean" a target by deleting it first. The app's transaction creates a backup and restores on failure.
+Target resolution detail: [`references/local-deploy.md`](references/local-deploy.md).
 
 ### 3. Deploy
 
@@ -83,128 +69,71 @@ Do not "clean" a target by deleting it first. The app's transaction creates a ba
 & $backend --project "D:\Mods\MyMod" --json deploy
 ```
 
-The app:
+The app backs up existing targets and keys, writes `recovery.json`, stages,
+renames into place, then verifies the tree and keys. On failure it restores all
+targets automatically. A locked file is a fixable environment error, not a
+reason to disable verification.
 
-1. Loads `package-checkpoint.json`.
-2. Verifies package hashes against the manifest.
-3. Stops the matching local test server/client session first.
-4. Creates a recovery directory under state `backups/<uuid>` with `recovery.json`.
-5. Copies the package to staging and atomically swaps targets.
-6. Copies package keys to `<server>/keys` if not already identical.
-7. Verifies installed trees and keys.
-8. Writes `deployment.json` and updates `previous.json` to point at this install's backup records.
-9. Reports `installed=true`, target paths, and `buildId`.
-
-Use the **result's** `installed` and `updated` fields as evidence; exit 0 alone is weak. Then confirm target files exist and hashes match if the report says so.
-
-### 4. Launch local test
+### 4. Launch
 
 ```powershell
 & $backend --project "D:\Mods\MyMod" --json launch
 ```
 
-`launch` does not build or install. It:
+`launch` requires `deployment.json` with `installed: true`. It starts the server
+and attempts the client. Server readiness is not implied by process start; see
+the testing skill if you need the readiness gate.
 
-- requires `deployment.json` with `installed=true`;
-- verifies the installed package;
-- starts the configured server hidden;
-- waits for the same CE/UDP readiness as `update`;
-- starts the client because launch requests `start_client=True`;
-- may save `tested.json` after readiness, even though it did not build.
+### 5. Stop the Studio-owned server
 
-It fails if no deployment exists ("Install a package with deploy or update first"). If the user only wants the server, use `update` with `open_dayz=false`; there is no separate CLI server-only launch.
+```powershell
+& $backend --project "D:\Mods\MyMod" --json server status
+& $backend --project "D:\Mods\MyMod" --json server stop
+```
 
-Do not run `launch` as a substitute for `deploy`. It will run the already installed files.
+`server stop` stops only the matching configured test session. If ownership is
+ambiguous it fails with `SERVER_STOP_UNSAFE`; do not escalate to `taskkill`.
 
-### 5. Roll back
+`server force-stop --yes` is a last resort for a session recorded in
+`session.json`; it revalidates PID creation time before stopping. Never use it
+for another user's DayZ server.
+
+### 6. Roll back
 
 ```powershell
 & $backend --project "D:\Mods\MyMod" --json rollback
 ```
 
-Preconditions:
+Normal rollback stops matching sessions first. Quick rollback does not start or
+stop game processes. Success clears the previous-install record; keep the
+backup until rollback is no longer needed.
 
-- `previous.json` exists from the last normal install.
-- Configured target paths still match the recorded targets.
-- Every recorded backup that existed is still present under state `backups/`.
+### 7. Verify
 
-Behavior:
+`deployment.json` points at the expected build ID, installed hashes match the
+manifest, keys match, and `server status` shows the expected state. Report the
+build ID, targets, and whether rollback remains available.
 
-- Normal install: stops the matching server/client, atomically restores the prior target trees and keys. If the target did not exist before the install, rollback removes the installed target.
-- Quick install: the previous record has `mode=quick`; rollback uses quick mode and does not stop a test server.
-- Clears `previous.json`; normal rollback also clears `retry.json`, `deployment.json`, `tested.json`, and `local-ready.json`.
-- Leaves backups and server profile/mission storage intact.
+`quick` writes `quick-ready.json`; do not run `deploy` afterward unless you need
+the normal path to stop a matching session first.
 
-There is only one previous deployment. A second deploy overwrites the rollback point. If the user needs multiple historical versions, use separate build IDs/packages, not repeated deploys.
+## Common errors
 
-### 6. Verify
-
-```powershell
-& $backend --project "D:\Mods\MyMod" --json status
-```
-
-Report:
-
-- Build ID and target paths.
-- Installed files count / key paths.
-- Whether `previous.json` still exists for another rollback.
-- For launch: `serverReady`, readiness log evidence, PID/session evidence, and the fact that in-game behavior is unverified.
-- For rollback: restored target and whether it removed a first install.
-
-## Examples
-
-### Build, then install
-
-```powershell
-& $backend --project "D:\Mods\MyMod" --json build
-# inspect buildId and manifest
-& $backend --project "D:\Mods\MyMod" --json deploy
-```
-
-### Recover the previous local install
-
-```powershell
-& $backend --project "D:\Mods\MyMod" --json rollback
-```
-
-Do not run `rollback` when no previous install is recorded; it will fail rather than guess.
-
-### Quick build already installed
-
-`quick` writes `previous.json` with quick mode. A subsequent `rollback` restores the pre-quick target without starting/stopping the server. If the user expects a test, run `update` instead.
-
-## Common errors and fixes
-
-| Error | Meaning | Correct action |
-|---|---|---|
-| `Create a package with build first` | No `package-checkpoint.json` | Run `build` (not just quick) or `update`. |
-| `Install a package with deploy or update first` | No deployment checkpoint | Run `deploy` or `update`. |
-| `Build files have changed` | Package was modified after build | Rebuild; do not deploy. |
-| `Deployment folders overlap` | Targets are same/nested | Fix server/client/mod settings. |
-| `Choose a deployment folder outside the project and Steam Workshop` | Unsafe target | Use a real local DayZ test folder. |
-| `The server already has a different key named ...` | Key filename collision | Use a uniquely named pair; do not overwrite the server key. |
-| `The server keys folder is a link` | Unsafe keys path | Replace with a real directory. |
-| `Another DayZ session is running` | App refuses to kill unrelated session | Ask the user to close it; do not force-kill. |
-| `UDP port ... already in use` | Port conflict | Stop the owning test session or change port; never kill an unrelated process. |
-| `Installation paths have changed since deployment` | Rollback targets no longer match | Restore original settings or roll back manually with a plan. |
-| `Backup is missing` | Recovery data deleted/moved | Do not fabricate; inspect `backups/` and state. |
-| `A file is in use by another process` | DayZ/editor lock | Close the owning process or wait; do not force delete. |
+| Code / message | Fix |
+|---|---|
+| Package missing | Run `build`. |
+| `PACKAGE_STALE` | Rebuild; sources or settings changed. |
+| Target overlaps project / Workshop path | Choose a different install folder. |
+| File in use / permission | Close the owning process; retry once. |
+| `SERVER_STOP_UNSAFE` | Stop from the GUI or close the unrelated session. |
+| No previous install | Nothing to roll back; rebuild/reinstall. |
 
 ## Safety and limitations
 
-- Local install is reversible only for the immediately previous deployment. Do not promise arbitrary history.
-- The app stops only its matching local test session. It refuses when another DayZ session is present. Never bypass with `taskkill`.
-- Do not pre-delete targets. That destroys the backup/transaction guarantee.
-- `deploy` can install a stale package. Always check `sourcesChanged` / build ID freshness.
-- `launch` starting the client does not prove a network connection or gameplay; `clientLaunched` is not `connected`.
-- Do not copy private keys into installed targets; only `.bikey` is installed.
-- Backups are under the machine state store, not in the project. Moving the project changes the state key and loses the app's rollback link.
+- Never delete backups or `previous.json` while a rollback may be needed.
+- Never install into Steam Workshop-managed folders.
+- Do not force-kill a DayZ process; ownership ambiguity is intentional.
+- Installation proves file placement, not gameplay correctness.
 
-## Source anchors
-
-- Install transaction/backups: `backend/pipeline.py` lines 241–311, 690–735.
-- Rollback: `backend/pipeline.py` lines 736–756.
-- Deploy/launch handlers: `backend/sidecar.py` lines 534–559.
-- Process safety: `backend/pipeline.py` lines 611–677.
-- Quick install: `backend/quick_build.py`.
-- Reference: `references/local-deploy.md`.
+Anchors: `backend/pipeline.py`, `quick_build.py`, `sidecar.py`;
+`references/local-deploy.md`.

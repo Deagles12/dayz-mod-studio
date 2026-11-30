@@ -1,8 +1,8 @@
 # DayZ Mod Studio Agent Skills
 
-A source-audited Agent Skills pack for operating **DayZ Mod Studio 2.3.x** from Codex, OpenCode, Claude Code, Hermes Agent, or another Agent Skills-compatible host.
+A source-audited Agent Skills pack for operating **DayZ Mod Studio 2.4.0** from Codex, OpenCode, Claude Code, Hermes Agent, or another Agent Skills-compatible host.
 
-The pack is an operational layer, not a DayZ modding tutorial. It teaches an agent the real `dayz-backend.exe --cli` contract, the GUI-only boundaries, the state files, and the safety gates. Every command, flag, path, and format is grounded in the shipped 2.3.7 source (commit `556523f8`).
+The pack is an operational layer, not a DayZ modding tutorial. It teaches an agent the real `dayz-backend.exe --cli` contract, the versioned machine interface, the remaining GUI-only boundaries, the state files, and the safety gates. Every command, flag, path, and format is grounded in the shipped 2.4.0 source. Shared constants live in [`_shared/studio-facts.md`](_shared/studio-facts.md).
 
 ## What is inside
 
@@ -13,19 +13,24 @@ The pack is an operational layer, not a DayZ modding tutorial. It teaches an age
 | `dayz-mod-studio-build` | PBO build, signing, key pair, manifest, quick build, package verification. |
 | `dayz-mod-studio-deploy` | Transactional local install, launch, targets, checkpoint, rollback, stop safety. |
 | `dayz-mod-studio-testing` | `update`/`test`, CE/Hive/UDP readiness, logs, retries, auto-publish trap. |
-| `dayz-mod-studio-debugging` | Stage-based diagnosis, log triage, error catalog, minimal fix and re-verify. |
+| `dayz-mod-studio-debugging` | Structured errors, stage-based diagnosis, log triage, minimal fix and re-verify. |
 | `dayz-mod-studio-remote` | SSH/SFTP deploy to a Linux server, checks, atomic swap, rollback, files-only. |
 | `dayz-mod-studio-workshop` | Owner checks, first item, updates, agreement, visibility, uncertain outcomes. |
 | `dayz-mod-studio-textures` | PNG/JPG/TGA -> PAA and PAA -> PNG conversion with partial-error handling. |
-| `dayz-mod-studio-models` | GLB -> P3D visual LODs, PAA export, P3D validation/preview, 3D-Generator. |
+| `dayz-mod-studio-models` | GLB -> P3D visual LODs, PAA export, CLI P3D validation, GUI preview. |
+| `dayz-mod-studio-validate` | Offline config/class/CfgPatches/dependency/resource validation and strict gates. |
+| `dayz-mod-studio-vanilla-api` | Verify class names, config keys and inheritance against local vanilla source. |
+| `dayz-mod-studio-dependencies` | requiredAddons vs base/server_only, Workshop IDs, PBO and key conflicts. |
+| `dayz-mod-studio-development` | Contribute to Studio itself: architecture, contract, tests, Definition of Done. |
+| `dayz-mod-studio-skills-maintenance` | Maintain this pack: validator, versioning, install manifest, add a skill. |
 | `dayz-mod-studio-automation` | Bounded end-to-end loop, evidence, stop rules, rollback, report template. |
 
-Each skill has a `SKILL.md`; deeper material is in `references/`, and deterministic helpers are in `scripts/`. The main skill loads only the focused skill for the requested outcome.
+Each skill has a `SKILL.md` (roughly 110 lines); deeper material is in `references/`, and deterministic helpers are in `scripts/`. Shared facts are in `_shared/studio-facts.md`. The main skill loads only the focused skill for the requested outcome.
 
 ## Requirements
 
 - **Windows 10/11** to run DayZ Mod Studio itself (the app is Windows-only).
-- DayZ Mod Studio 2.3.x with `dayz-backend.exe` beside `dayz-mod-studio.exe`.
+- DayZ Mod Studio 2.4.0 with `dayz-backend.exe` beside `dayz-mod-studio.exe`.
 - DayZ Tools for build/sign/textures; DayZ Server + client for local tests; Blender for GLB export.
 - **PowerShell 7+** for `install.ps1`, `update.ps1`, `uninstall.ps1`.
 - **Bash + Python 3** for `install.sh`, `update.sh`, `uninstall.sh` on Linux agent hosts.
@@ -41,7 +46,10 @@ From this `skills` directory:
 pwsh -NoProfile -File .\install.ps1 -Agents all
 ~~~
 
-This installs all 11 skills for Codex, OpenCode, Claude Code, and Hermes at user scope. The default mode is `auto`: directory junction, then symlink, then copy if links are unavailable.
+This installs all 16 skills plus the shared `_shared/studio-facts.md` support
+directory for Codex, OpenCode, Claude Code, and Hermes at user scope. The default
+mode is `auto`: directory junction, then symlink, then copy if links are unavailable.
+Keep `_shared` beside the skills; several skills link to it.
 
 Common variants:
 
@@ -189,8 +197,11 @@ Default scope is all manifest entries. Passing `-ProjectPath` limits removal to 
 
 ## What the pack will not do
 
-- It will not invent CLI commands for stop-server, P3D preview/validation, GLB export, build browsing, or GUI editing. Those are not in 2.3.7's CLI.
-- It will not publish to Steam Workshop or deploy to a production remote server without explicit permission.
+- It will not invent commands or flags. 2.4.0 adds `contract`, `doctor`, `validate`,
+  `model export`, `model validate`, `server status|stop|force-stop`, and
+  `logs --list/--operation/--tail`; GUI-only P3D preview and build browsing remain
+  outside the CLI contract.
+- It will not publish to Steam Workshop or deploy to a production remote server without explicit permission; use `--no-publish` for automated tests.
 - It will not print SSH passwords, tokens, private keys, or Steam credentials.
 - It will not delete mod sources or overwrite private keys.
 - It will not call a server "ready" from process start alone, or call a mod "working" from packing success alone.
@@ -200,17 +211,17 @@ Default scope is all manifest entries. Passing `-ProjectPath` limits removal to 
 
 | Area | Status |
 |---|---|
-| DayZ Mod Studio | 2.3.7 audited; 2.3.x CLI contract |
+| DayZ Mod Studio | 2.4.0 audited; contract `1.0.0` |
 | OS for app/backend | Windows 10/11 x64 |
 | Agent hosts | Codex, OpenCode, Claude Code, Hermes Agent; other Agent Skills hosts via manual copy |
 | Installers | PowerShell 7+ on Windows; Bash + Python 3 on Linux |
-| Model export/P3D validation | GUI/internal only; no CLI |
+| Model export/validation | CLI for GLB->P3D and structural MLOD/ODOL checks; GUI for geometry preview |
 | Functional in-game verification | Manual; not automatable by this pack |
 
 ## Source and tests
 
 - Upstream: <https://github.com/Deagles12/dayz-mod-studio>
-- Audited commit: `556523f88d17ad14f1377e27ba9f7c16f7fb058a`
+- Audited against DayZ Mod Studio `2.4.0`
 - Detailed command/JSON contract: [dayz-mod-studio/references/cli-contract.md](dayz-mod-studio/references/cli-contract.md)
 - Version history: [CHANGELOG.md](CHANGELOG.md)
 - Test suite and recorded limitations: [tests/README.md](tests/README.md)

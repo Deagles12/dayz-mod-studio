@@ -79,7 +79,9 @@ The app enumerates `DayZ*.exe`, reads executable path and command line, and stop
 - a server whose executable equals the configured server exe and whose `-profiles` matches the configured profile path;
 - a client whose executable parent matches the configured client and whose `-connect` is loopback and `-port` matches and, for shared profiles, whose `-mod` includes a current target.
 
-If another DayZ server/client from the same installation is running and does not match, the app raises "Another DayZ session is running" instead of killing it. Shutdown is a close request (server via sidecar stop, client via CloseMainWindow), with a 20-second wait. There is no CLI stop command.
+If another DayZ server/client from the same installation is running and does not match, the app raises "Another DayZ session is running" instead of killing it. Shutdown is a close request (server via sidecar stop, client via CloseMainWindow), with a 20-second wait.
+
+`server stop` uses the same ownership checks and stops only the configured local test session. `server force-stop` stops only PIDs recorded in `session.json` together with their creation time; it requires `--yes`, revalidates identity, and never kills an unrelated DayZ process. Use `server status` before either command.
 
 ## Deployment checkpoint
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -22,12 +23,17 @@ EXPECTED = {
     "dayz-mod-studio-automation",
     "dayz-mod-studio-build",
     "dayz-mod-studio-debugging",
+    "dayz-mod-studio-dependencies",
     "dayz-mod-studio-deploy",
+    "dayz-mod-studio-development",
     "dayz-mod-studio-environment",
     "dayz-mod-studio-models",
     "dayz-mod-studio-remote",
+    "dayz-mod-studio-skills-maintenance",
     "dayz-mod-studio-testing",
     "dayz-mod-studio-textures",
+    "dayz-mod-studio-validate",
+    "dayz-mod-studio-vanilla-api",
     "dayz-mod-studio-workshop",
 }
 
@@ -48,10 +54,25 @@ class PackTests(unittest.TestCase):
     def test_frontmatter_metadata(self):
         for directory in validate_skills.skill_dirs(PACK):
             data, _, _ = validate_skills.frontmatter(directory / "SKILL.md")
-            self.assertEqual("1.0.0", data.get("metadata", {}).get("version"))
+            self.assertEqual("2.0.0", data.get("metadata", {}).get("version"))
             self.assertEqual("https://github.com/Deagles12/dayz-mod-studio", data.get("metadata", {}).get("upstream"))
+            self.assertEqual("2.4.0", data.get("metadata", {}).get("audited"))
             self.assertNotIn("license", data)
             self.assertRegex(data["description"], r"Use (when|for|before|after|to)")
+
+    def test_skill_line_budget(self):
+        for directory in validate_skills.skill_dirs(PACK):
+            lines = len(read(directory / "SKILL.md").splitlines())
+            self.assertLessEqual(lines, 140, f"{directory.name}/SKILL.md has {lines} lines")
+
+    def test_referenced_scripts_exist(self):
+        for directory in validate_skills.skill_dirs(PACK):
+            text = read(directory / "SKILL.md")
+            for skill, relative in set(re.findall(
+                    r"((?:dayz-mod-studio[a-z-]*)/)?scripts/([A-Za-z0-9_.-]+\.py)", text)):
+                base = PACK / skill if skill else directory
+                self.assertTrue((base / "scripts" / relative).is_file(),
+                                f"{directory.name} references missing {base.name}/scripts/{relative}")
 
     def test_router_mentions_every_skill(self):
         router = read(PACK / "dayz-mod-studio" / "SKILL.md")
@@ -65,27 +86,39 @@ class PackTests(unittest.TestCase):
             self.assertGreater(sum(path.stat().st_size for path in references), 500)
 
     def test_cli_parity(self):
-        console = REPO / "backend" / "console.py"
-        if not console.is_file():
-            self.skipTest("backend/console.py is not available in this export")
-        tree = ast.parse(read(console))
-        actions = None
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "ACTIONS" for target in node.targets
-            ):
-                actions = ast.literal_eval(node.value)
-        self.assertIsInstance(actions, dict)
-        commands = set(actions) | {"textures"}
-        contract = read(PACK / "dayz-mod-studio" / "references" / "cli-contract.md")
+        contract_module = REPO / "backend" / "contract.py"
+        if not contract_module.is_file():
+            self.skipTest("backend/contract.py is not available in this export")
+        result = subprocess.run(
+            [sys.executable, str(contract_module)], capture_output=True, text=True,
+            encoding="utf-8", timeout=60, cwd=REPO / "backend",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        contract = json.loads(result.stdout)
+        commands = set(contract["commands"])
+        self.assertIn("--no-publish", contract["commands"]["update"]["flags"])
+        reference = read(PACK / "dayz-mod-studio" / "references" / "cli-contract.md")
         router = read(PACK / "dayz-mod-studio" / "SKILL.md")
+        facts = read(PACK / "_shared" / "studio-facts.md")
         tick = chr(96)
         for command in commands:
-            self.assertIn(tick + command + tick, contract, command)
+            self.assertIn(tick + command + tick, reference, command)
+            self.assertIn(tick + command + tick, facts, command)
+        for command in ("contract", "doctor", "validate", "model", "server", "logs", "update"):
             self.assertIn(tick + command + tick, router, command)
-        self.assertIn("test", contract)
+        self.assertIn("--no-publish", reference)
         for flag in ("--project", "--recent", "--json", "--verbose", "--language"):
-            self.assertIn(flag, contract)
+            self.assertIn(flag, reference)
+        for code in ("PUBLICATION_BLOCKED", "CONFIG_INVALID", "DEPENDENCY_MISSING", "MODEL_INVALID"):
+            self.assertIn(code, reference)
+            self.assertIn(code, read(PACK / "dayz-mod-studio-debugging" / "references" / "error-catalog.md"))
+
+    def test_facts_version_matches_repository(self):
+        version = (REPO / "backend" / "version.py").read_text(encoding="utf-8")
+        match = re.search(r'STUDIO_VERSION\s*=\s*"([^"]+)"', version)
+        self.assertIsNotNone(match)
+        facts = read(PACK / "_shared" / "studio-facts.md")
+        self.assertIn(match.group(1), facts.splitlines()[0])
 
     def test_no_unresolved_placeholders(self):
         for path in PACK.rglob("*"):
@@ -105,14 +138,12 @@ class PackTests(unittest.TestCase):
                 compile(read(path), str(path), "exec")
 
     def test_python_helpers_help(self):
-        for relative in (
-            "dayz-mod-studio/scripts/studio.py",
-            "dayz-mod-studio-environment/scripts/find_studio.py",
-            "dayz-mod-studio-debugging/scripts/triage_logs.py",
-        ):
-            with self.subTest(script=relative):
+        scripts = sorted(PACK.glob("dayz-mod-studio*/scripts/*.py"))
+        self.assertGreaterEqual(len(scripts), 8)
+        for path in scripts:
+            with self.subTest(script=str(path.relative_to(PACK))):
                 result = subprocess.run(
-                    [sys.executable, str(PACK / relative), "--help"],
+                    [sys.executable, str(path), "--help"],
                     capture_output=True, text=True, timeout=30,
                 )
                 self.assertEqual(0, result.returncode, result.stderr)
