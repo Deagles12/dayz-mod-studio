@@ -15,7 +15,7 @@ def suggest(settings, stage, version,cancel=None,emit=lambda *args,**kwargs:None
     log=stage/"vehicleseg.log"
     with log.open("wb") as file:
         child=subprocess.Popen([str(python),str(script),version,settings["reference"],
-            str(stage/"sample.npz"),str(output)],cwd=root,stdout=file,stderr=subprocess.STDOUT,
+            str(stage/"sample.npz"),str(output)],cwd=root,stdin=subprocess.DEVNULL,stdout=file,stderr=subprocess.STDOUT,
             creationflags=CREATE_HIDDEN)
         code=wait_local(child,cancel,emit,"VehicleSeg · "+version,200)
     if code or not output.is_file():

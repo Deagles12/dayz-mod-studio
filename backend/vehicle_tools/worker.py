@@ -504,10 +504,17 @@ def describe(obj,verify=False):
         ev=obj.evaluated_get(dep);data=ev.to_mesh()
         try:
             data.calc_loop_triangles()
-            row["qa"]={"degenerate":sum(t.area<1e-11 for t in data.loop_triangles),
-              "invalidCoordinates":sum(not all(math.isfinite(c) for c in v.co) for v in data.vertices),
-              "invalidUV":sum(not all(math.isfinite(x) for x in li.uv) for uv in data.uv_layers for li in uv.data),
-              "missingMaterial":sum(p.material_index>=len(data.materials) or data.materials[p.material_index] is None for p in data.polygons),
+            def values(elements,attribute,width=1,dtype=np.float32):
+                target=np.empty(len(elements)*width,dtype=dtype)
+                if len(target):elements.foreach_get(attribute,target)
+                return target.reshape(-1,width)
+            has_material=np.asarray([m is not None for m in data.materials]+[False])
+            material_ids=values(data.polygons,"material_index",dtype=np.int32).ravel()
+            slots=material_ids.clip(0,len(data.materials))
+            row["qa"]={"degenerate":int(np.count_nonzero(values(data.loop_triangles,"area")<1e-11)),
+              "invalidCoordinates":int(np.count_nonzero(~np.isfinite(values(data.vertices,"co",3)).all(axis=1))),
+              "invalidUV":sum(int(np.count_nonzero(~np.isfinite(values(uv.data,"uv",2)).all(axis=1))) for uv in data.uv_layers),
+              "missingMaterial":int(np.count_nonzero((material_ids<0)|~has_material[slots])),
               "unpackedMaps":len({node.image.name for m in data.materials if m and m.use_nodes
                  for node in m.node_tree.nodes if node.type=="TEX_IMAGE" and node.image and node.image.source=="FILE" and not node.image.packed_file})}
         finally:ev.to_mesh_clear()

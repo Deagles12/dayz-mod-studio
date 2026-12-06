@@ -115,6 +115,7 @@ def empty():
 def inventory(raw,settings):
     result=[]
     materials=set()
+    references=[]
     for vehicle_no,row in enumerate(raw):
         result.append({"id":f"vehicle:{vehicle_no}","kind":"vehicle","label":row["label"],
             "family":row["model"],"role":"body","style":row.get("style",""),"bodyType":row.get("body_type",row.get("style","")),
@@ -125,18 +126,18 @@ def inventory(raw,settings):
         for role,part in row["components"].items():
             result.append({"id":f"part:{vehicle_no}:{role}","kind":"part","label":row["label"]+" · "+role.replace("_"," "),
                "family":row["model"],"role":role,"style":row.get("style",""),"bodyType":row.get("body_type",row.get("style","")),"dimensions":part.get("size_m"),
-               "preview":part.get("detail_preview") or row.get("previews",[None,None,None])[1 if role in {"seat","steering","trim","dashboard_group","cabin_assembly"} else 2],
+               "preview":part.get("detail_preview") or row.get("previews",[None,None,None])[0 if role=="body" else 1 if role in {"seat","steering","trim","dashboard_group","cabin_assembly"} else 2],
                "rights":row.get("rights",""),"source":part["source"],"sha256":part.get("sha256"),
                "textures":part.get("textures",[]),"materials":part.get("rvmats",[]),"review":part.get("visual_decision",part.get("evidence","")),
                "qa":part.get("qa",{}),"warnings":part.get("admission",{}).get("review_reasons",[])})
             for resource in part.get("rvmats",[]):
                 if not isinstance(resource,str) or resource in materials:continue
                 materials.add(resource)
-                result.append({"id":f"material:{len(materials)}","kind":"material","role":"material",
+                references.append({"id":f"material:{len(materials)}","kind":"material","role":"material",
                     "label":Path(resource.replace("\\","/")).name,"family":row["model"],"style":row.get("style",""),
                     "review":f"RVMAT reference: {resource}. Use the Surface panel for local material edits.",
                     "rights":row.get("rights",""),"preview":part.get("detail_preview")})
-    return result
+    return result+references
 
 
 @lru_cache(maxsize=12)
@@ -182,7 +183,7 @@ def catalog(settings):
                 entries.append(dict(entry,id="local:"+index.parent.name,kind="local",
                     source=index.parent.name+"/part.blend",preview=index.parent.name+"/preview.png"))
             except (ValueError,OSError,TypeError):continue
-    return entries
+    return sorted(entries,key=lambda entry:entry["kind"]=="material")
 
 
 def selected_catalog(settings,ident):
@@ -390,7 +391,7 @@ def run_in_blender(folder,state,req,emit,cancel=None):
     with log.open("wb") as handle:
         child=subprocess.Popen([caps["blender"],"-b","--disable-autoexec","--python-exit-code","11",
             "--python",str(TOOLS/"worker.py"),"--",str(stage/"job.json")],
-            cwd=stage,stdout=handle,stderr=subprocess.STDOUT,creationflags=CREATE_HIDDEN)
+            cwd=stage,stdin=subprocess.DEVNULL,stdout=handle,stderr=subprocess.STDOUT,creationflags=CREATE_HIDDEN)
         wait_local(child,cancel,emit,"Blender · "+action,600)
     if child.returncode or not (stage/"scene.json").is_file():
         lines=log.read_bytes()[-7500:].decode("utf-8",errors="replace").splitlines()
