@@ -88,6 +88,34 @@
 .vs-bad { color: #ef9d84; }
 .vs-config > div:nth-child(2) { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; padding: 10px; }
 .vs-config > button { margin: 0 10px 10px; }
+.vs-grid { grid-template-columns: minmax(145px,.73fr) minmax(310px,2.65fr) minmax(237px,1fr); }
+.vs-stage { height: clamp(375px,60vh,740px); }
+.vs-editorbar { padding: 6px 8px; border-bottom: 1px solid var(--vs-line); flex-wrap: wrap; }
+.vs-editorbar button { min-height: 27px; font-size: 11px; }
+.vs-editorbar small, .vs-review span { color: var(--vs-muted); font-size: 11px; }
+.vs-review { background:#29382e; justify-content:flex-end; }
+.vs-review span { margin-right:auto; color:#d7e9ce; }
+.vs-tree { max-height: 185px; overflow: auto; padding: 4px; }
+.vs-tree summary { cursor:pointer; font-size:11px; color:var(--vs-muted); padding:4px; }
+.vs-tree summary small { opacity:.75; margin-left:5px; }
+.vs-tree button { min-height:24px; display:block; width:100%; text-align:start; border-color:transparent; background:transparent; font-size:11px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; padding-block:3px; }
+.vs-tree .vs-hidden { color:var(--vs-muted); opacity:.67; }
+.vs-job { display:flex; align-items:center; gap:10px; padding:6px 10px; border:1px solid var(--vs-line); border-radius:6px; font-size:12px; }
+.vs-job span { flex:1; }
+.vs-journal summary { cursor:pointer; font-size:12px; }
+.vs-journal summary > span { margin-left:0; color:var(--vs-text); font-size:12px; }
+.vs-modal { position:fixed; display:grid; place-items:center; inset:0; background:rgb(5 9 12 / .68); z-index:1000; padding:16px; }
+.vs-modal > section { width:min(740px,100%); max-height:90vh; overflow:auto; box-shadow:0 20px 100px #0008; }
+.vs-config .vs-close { margin-left:auto; }
+.vs-catalog-filters { display:grid; gap:6px; margin:0 10px 8px; font-size:11px; }
+.vs-catalog-filters summary { cursor:pointer; color:var(--vs-muted); padding-block:4px; }
+.vs-cards { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:455px; gap:5px; }
+.vs-cards button { align-content:start; min-width:0; grid-template-columns:minmax(0,1fr); padding:5px; border-color:var(--vs-line); }
+.vs-thumb { aspect-ratio:1.5; width:100%; display:block; object-fit:cover; border-radius:4px; background-color:#202e37; background-repeat:no-repeat; }
+.vs-thumb-empty { display:grid; place-content:center; color:#768c97; }
+.vs-pagination { display:flex; align-items:center; justify-content:space-between; padding:4px 10px 9px; font-size:11px; }
+.vs-pagination button { min-height:26px; min-width:29px; }
+.vs-candidate-metrics { border-top:1px solid var(--vs-line); }
 @media (max-width: 1020px) {
   .vs-grid { grid-template-columns: minmax(130px,.75fr) minmax(235px,1.7fr) minmax(190px,1fr); }
 }

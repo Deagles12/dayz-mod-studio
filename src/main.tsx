@@ -684,7 +684,7 @@ function App() {
         <span className="brand-mark"><Box size={20} aria-hidden="true"/></span>
         <span className="brand-copy">
           <span className="brand-name">DDM Vehicle Studio</span>
-          <span className="brand-meta">{tr('Версія','Version')} 2.4.0</span>
+          <span className="brand-meta">{tr('Версія','Version')} 3.0.0</span>
         </span>
       </div>
       <nav className="nav" aria-label={tr('Розділи','Sections')}>

@@ -40,7 +40,8 @@ function decode(data: string) {
   return bytes.buffer
 }
 
-async function loadPreview(data: string | P3dLod) {
+export async function loadPreview(data: string | ArrayBuffer | P3dLod) {
+  if (data instanceof ArrayBuffer) return (await new GLTFLoader().parseAsync(data, '')).scene
   if (typeof data === 'string') return (await new GLTFLoader().parseAsync(decode(data), '')).scene
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(decode(data.positions)), 3))
@@ -50,6 +51,17 @@ async function loadPreview(data: string | P3dLod) {
   geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(decode(data.indices)), 1))
   geometry.computeVertexNormals()
   return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x8babc4, side: THREE.DoubleSide }))
+}
+
+export function disposePreview(object: THREE.Object3D) {
+  object.traverse(node => {
+    if (!(node instanceof THREE.Mesh || node instanceof THREE.Points)) return
+    node.geometry.dispose()
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose()
+      material.dispose()
+    }
+  })
 }
 
 export function Preview({ data, fallback }: { data: string | P3dLod; fallback: string }) {
@@ -104,19 +116,9 @@ export function Preview({ data, fallback }: { data: string | P3dLod; fallback: s
     }
     const observer = new ResizeObserver(resize)
     observer.observe(host)
-    function dispose(object: THREE.Object3D) {
-      object.traverse(node => {
-        if (!(node instanceof THREE.Mesh || node instanceof THREE.Points)) return
-        node.geometry.dispose()
-        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-          for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose()
-          material.dispose()
-        }
-      })
-    }
     void loadPreview(data).then(object => {
       if (!active) {
-        dispose(object)
+        disposePreview(object)
         return
       }
       model = object
@@ -127,7 +129,7 @@ export function Preview({ data, fallback }: { data: string | P3dLod; fallback: s
       active = false
       observer.disconnect()
       controls.dispose()
-      if (model) dispose(model)
+      if (model) disposePreview(model)
       renderer.dispose()
       renderer.domElement.remove()
     }

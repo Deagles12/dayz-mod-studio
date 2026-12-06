@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -823,20 +824,46 @@ def main():
         return stop_server(int(sys.argv[2]))
     if len(sys.argv) > 1:
         return terminal(sys.argv[1:])
-    for line in sys.stdin.buffer:
-        request_id = None
-
+    jobs = {}
+    output_lock = threading.Lock()
+    def execute(request, request_id, cancel=None):
         def emit(kind, **data):
-            print(json.dumps(dict(id=request_id, event=kind, **data), ensure_ascii=True), flush=True)
+            with output_lock:
+                print(json.dumps(dict(id=request_id, event=kind, **data), ensure_ascii=True), flush=True)
 
         try:
-            request = json.loads(line)
-            request_id = request['id']
-            set_language(request.get('language', 'uk'))
-            emit('result', value=dispatch(request, emit))
+            if cancel is None:
+                set_language(request.get('language', 'uk'))
+                result=dispatch(request,emit)
+            else:
+                from vehicle_studio import dispatch as vehicle_dispatch
+                result=vehicle_dispatch(request,emit,cancel)
+            emit('result',value=result)
         except Exception as error:
             payload = error_event(error, stage=get_stage())
             emit('error', **{key: value for key, value in payload.items() if key != 'event'})
+        finally:
+            if cancel is not None:jobs.pop(request["job"],None)
+
+    for line in sys.stdin.buffer:
+        try:
+            request=json.loads(line)
+            request_id=request["id"]
+        except (ValueError,KeyError,TypeError):
+            continue
+        command=request.get("command")
+        token=request.get("job")
+        if command=="vehicleRun" and isinstance(token,str) and re.fullmatch("[a-f0-9-]{36}",token) and token not in jobs:
+            cancel=jobs[token]=threading.Event()
+            threading.Thread(target=execute,args=(request,request_id,cancel)).start()
+        elif command=="vehicleCancel":
+            flag=jobs.get(token) if isinstance(token,str) else None
+            if flag:flag.set()
+            with output_lock:
+                print(json.dumps(dict(id=request_id,event="result",value=bool(flag))),flush=True)
+        else:
+            execute(request,request_id)
+    for flag in list(jobs.values()):flag.set()
     return 0
 
 

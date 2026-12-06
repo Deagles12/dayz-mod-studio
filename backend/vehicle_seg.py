@@ -4,8 +4,8 @@ from pathlib import Path
 import subprocess
 
 
-def suggest(settings, stage, version):
-    from vehicle_studio import capability,CREATE_HIDDEN
+def suggest(settings, stage, version,cancel=None,emit=lambda *args,**kwargs:None):
+    from vehicle_studio import capability,CREATE_HIDDEN,wait_local
     if version not in ("v2","v5","v6") or not capability(settings)["vehicleSeg"].get(version):
         raise ValueError("Configure the matching VehicleSeg research runtime and reference library first.")
     root=Path(settings["research"])
@@ -14,10 +14,11 @@ def suggest(settings, stage, version):
     output=stage/"suggestions.json"
     log=stage/"vehicleseg.log"
     with log.open("wb") as file:
-        completed=subprocess.run([str(python),str(script),version,settings["reference"],
+        child=subprocess.Popen([str(python),str(script),version,settings["reference"],
             str(stage/"sample.npz"),str(output)],cwd=root,stdout=file,stderr=subprocess.STDOUT,
-            creationflags=CREATE_HIDDEN,timeout=200)
-    if completed.returncode or not output.is_file():
+            creationflags=CREATE_HIDDEN)
+        code=wait_local(child,cancel,emit,"VehicleSeg · "+version,200)
+    if code or not output.is_file():
         lines=log.read_bytes()[-6000:].decode("utf8",errors="replace").splitlines()
         raise RuntimeError("VehicleSeg inference did not complete: "+" ".join(lines[-6:])[-800:])
     return json.loads(output.read_text(encoding="utf8"))

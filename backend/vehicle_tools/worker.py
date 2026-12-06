@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from uuid import uuid4
 
 import addon_utils
 import bpy
@@ -20,7 +21,7 @@ stage=Path(job["stage"])
 action=job["action"]
 cleaned_uv=0
 body_imports=0
-texture_notes=[]
+texture_notes=list(job.get("sourceWarnings",[]))
 
 
 def objects():
@@ -28,9 +29,16 @@ def objects():
 
 
 def bounds(selected):
-    points=[o.matrix_world@v.co for o in selected for v in o.data.vertices]
-    if not points:raise ValueError("Component has no mesh geometry.")
-    return [Vector([fn(p[i] for p in points) for i in range(3)]) for fn in (min,max)]
+    lows,highs=[],[]
+    for obj in selected:
+        coordinates=np.empty(3*len(obj.data.vertices),dtype=np.float32)
+        if not len(coordinates):continue
+        obj.data.vertices.foreach_get("co",coordinates)
+        matrix=np.asarray(obj.matrix_world,dtype=np.float64)
+        points=coordinates.reshape(-1,3)@matrix[:3,:3].T+matrix[:3,3]
+        lows.append(points.min(axis=0));highs.append(points.max(axis=0))
+    if not lows:raise ValueError("Component has no mesh geometry.")
+    return Vector(np.min(lows,axis=0)),Vector(np.max(highs,axis=0))
 
 
 def safe_vector(value,lo,hi):
@@ -45,6 +53,66 @@ def choose():
     if obj not in objects():
         raise ValueError("Select a current mesh component.")
     return obj
+
+
+def targeted():
+    names=job.get("targets") or [job.get("selected")]
+    if not isinstance(names,list) or len(names)>512 or len(set(names))!=len(names):
+        raise ValueError("Invalid component selection.")
+    lookup={obj.name:obj for obj in objects()}
+    if not names or any(name not in lookup for name in names):
+        raise ValueError("Select current mesh components.")
+    return [lookup[name] for name in names]
+
+
+def has_selected_parent(obj,selection):
+    parent=obj.parent
+    while parent:
+        if parent in selection:return True
+        parent=parent.parent
+    return False
+
+
+def matrix_4(values):
+    if not isinstance(values,(list,tuple)) or len(values)!=16 or not all(
+        type(x) in (float,int) and math.isfinite(x) and abs(x)<10000 for x in values):
+        raise ValueError("Invalid transform matrix.")
+    m=Matrix([values[i:i+4] for i in range(0,16,4)])
+    if tuple(m[3])!=(0.,0.,0.,1.) or abs(m.determinant())<1e-6:
+        raise ValueError("The transform must be affine and invertible.")
+    return m
+
+
+def socket(obj):
+    if "ddm_socket" in obj:
+        return obj.matrix_world@matrix_4(list(obj["ddm_socket"]))
+    return next((c.matrix_world.copy() for c in obj.children if c.type=="EMPTY" and c.name.startswith("DDM_SOCKET")),None)
+
+
+def contacts(selected,limit=30):
+    remaining=[o for o in objects() if o not in selected and not o.get("ddm_hidden") and not o.hide_viewport and not o.hide_get()]
+    dep=bpy.context.evaluated_depsgraph_get()
+    first=max(1500,40000//len(selected))
+    second=max(1000,72000//max(1,len(remaining)))
+    histogram=overlap_by_parts(tree_with_owners(selected,dep,triangle_limit=first),
+                                tree_with_owners(remaining,dep,triangle_limit=second)) if remaining else {}
+    return [{"subject":a,"object":b,"trianglePairs":c} for (a,b),c in sorted(histogram.items(),key=lambda i:-i[1])[:limit]]
+
+
+def gap_mm(selected):
+    rest=[o for o in objects() if o not in selected and not o.get("ddm_hidden") and not o.hide_viewport and not o.hide_get()]
+    if not rest:return None
+    tree,_=tree_with_owners(rest,bpy.context.evaluated_depsgraph_get(),triangle_limit=max(1000,72000//len(rest)))
+    distances=[]
+    for obj in selected:
+        points=obj.data.vertices
+        for i in range(0,len(points),max(1,len(points)//256)):
+            near=tree.find_nearest(obj.matrix_world@points[i].co)
+            if near[3] is not None:distances.append(near[3]*1000)
+    if distances:
+        distances.sort()
+        return {"min":round(distances[0],2),"median":round(distances[len(distances)//2],2),"sampled":len(distances)}
+    return None
 
 
 def decorate_mlod(obj,file,authorized):
@@ -113,7 +181,8 @@ def imported(source, source_object=None, fresh=False, textures=()):
             if source_object and source_object not in available.objects:
                 raise ValueError("Indexed library object not present in the BLEND.")
             loaded.objects=[source_object] if source_object else list(available.objects)
-        loaded_objects=[o for o in loaded.objects if o and o.type=="MESH" and o.data.polygons]
+        loaded_objects=[o for o in loaded.objects if o and
+                        (o.type=="MESH" and o.data.polygons or o.type in ("EMPTY","ARMATURE"))]
         for obj in loaded_objects:
             if obj.parent not in loaded_objects:
                 world=obj.matrix_world.copy()
@@ -201,6 +270,7 @@ if action=="split":
     parts=[subject]+[o for o in objects() if o not in before]
     ids=[]
     for part in parts:
+        if part!=subject:part["ddm_editor_id"]=uuid4().hex
         part["ddm_source_object"]=source_object
         attribute=part.data.attributes[marker_name]
         for face,index in zip(part.data.polygons,attribute.data):
@@ -213,37 +283,94 @@ if action=="split":
                      "scope":"Topological islands; review physical identity."}
 
 if action in ("add","fit"):
-    target=choose() if action=="fit" else None
+    targets=targeted() if action=="fit" else []
     donors=imported(job["source"],job.get("sourceObject"),textures=job.get("textures",[]))
-    if target and len(donors)!=1:raise ValueError("Fit requires one donor component. Add and split a multi-part asset first.")
-    if target:
+    if targets:
+        if len(donors)!=1:raise ValueError("Fit requires one donor component.")
+        if any(has_selected_parent(o,set(targets)) for o in targets):
+            raise ValueError("Replace child mounts separately from their selected parents.")
         from fit_cabin import fit_transform
-        old_lo,old_hi=bounds([target])
-        new_lo,new_hi=bounds(donors)
-        matrix,ratios=fit_transform(new_lo,new_hi,old_lo,old_hi,job.get("fitMode","uniform"))
-        donors[0].matrix_world=matrix@donors[0].matrix_world
-        result["fit"]={"scale":[round(float(x),4) for x in ratios],
-            "scope":"Measured envelope; check clearances and material match.", "replaced":target.name}
-        parent=target.parent
-        if parent:keep_world_parent(donors[0],parent)
-        archive(target)
+        donor=donors[0]
+        original_world=donor.matrix_world.copy()
+        donor_socket=socket(donor)
+        donor_relative=original_world.inverted()@donor_socket if donor_socket else None
+        for child in list(donor.children):
+            if child.type=="EMPTY" and child.name.startswith("DDM_SOCKET"):
+                bpy.data.objects.remove(child,do_unlink=True)
+        if donor_relative:
+            donor["ddm_socket"]=[float(x) for row in donor_relative for x in row]
+        placements=[]
+        new_donors=[]
+        for index,target in enumerate(targets):
+            obj=donor if index==0 else donor.copy()
+            if index:bpy.context.scene.collection.objects.link(obj)
+            mode=job.get("fitMode","uniform")
+            old_lo,old_hi=bounds([target])
+            before=original_world.copy()
+            if mode=="socket":
+                receiver=socket(target)
+                if donor_socket is None or receiver is None:raise ValueError("Both components need an authored DDM socket.")
+                obj.matrix_world=receiver@donor_socket.inverted()@before
+                ratios=(1,1,1)
+            else:
+                donor_side=job.get("orientation","keep")
+                if donor_side in ("positiveX","negativeX"):
+                    positive=(old_lo.x+old_hi.x)*.5>0
+                    if positive!=(donor_side=="positiveX"):before=Matrix.Diagonal((-1,1,1,1))@before
+                obj.matrix_world=before
+                bpy.context.view_layer.update()
+                new_lo,new_hi=bounds([obj])
+                matrix,ratios=fit_transform(new_lo,new_hi,old_lo,old_hi,mode)
+                obj.matrix_world=matrix@before
+            if target.parent:keep_world_parent(obj,target.parent)
+            for child in list(target.children):
+                if child.type!="EMPTY" or not child.name.startswith("DDM_SOCKET"):keep_world_parent(child,obj)
+            obj["ddm_group"]=str(target.get("ddm_group",""))
+            archive(target)
+            obj.name=target.name+" · donor"
+            new_donors.append(obj)
+            bpy.context.view_layer.update()
+            low,high=bounds([obj])
+            placements.append({"replaced":target.name,"scale":[round(float(x),4) for x in ratios],"mode":mode,
+                "sizeDeltaM":[round(float(x),4) for x in (high-low)-(old_hi-old_lo)]})
+        donors=new_donors
+        bpy.context.view_layer.update()
+        result["fit"]={"placements":placements,"contacts":contacts(donors),"gapMM":gap_mm(donors),
+                       "scope":"Sampled static geometry. Confirm clearances from the full meshes."}
     for obj in donors:
         if job.get("role"):obj["ddm_role"]=str(job["role"])[:80]
 
 if action=="transform":
-    obj=choose()
-    scale=safe_vector(job.get("scale",[1,1,1]),.8,1.25)
-    off=safe_vector(job.get("offset",[0,0,0]),-2.,2.)
-    obj.scale=Vector([a*b for a,b in zip(obj.scale,scale)])
-    mat=obj.matrix_world.copy()
-    bpy.context.view_layer.update()
-    if off.length>0:
-        mat=obj.matrix_world.copy();mat.translation+=off;obj.matrix_world=mat
-    result["transform"]={"scale":list(scale),"offsetM":list(off)}
+    targets=targeted()
+    roots=[obj for obj in targets if not has_selected_parent(obj,set(targets))]
+    if any(obj.animation_data or obj.constraints for obj in roots):
+        raise ValueError("Direct transforms are blocked for animated or constrained roots.")
+    if job.get("matrix"):
+        delta=matrix_4(job["matrix"])
+        for obj in roots:obj.matrix_world=delta@obj.matrix_world
+    else:
+        scale=safe_vector(job.get("scale",[1,1,1]),.8,1.25)
+        off=safe_vector(job.get("offset",[0,0,0]),-2.,2.)
+        for obj in roots:
+            obj.scale=Vector([a*b for a,b in zip(obj.scale,scale)])
+            bpy.context.view_layer.update()
+            mat=obj.matrix_world.copy();mat.translation+=off;obj.matrix_world=mat
+    result["transform"]={"objects":[obj.name for obj in roots]}
+
+if action in ("visibility","group"):
+    for obj in targeted():
+        if action=="visibility":
+            visible=bool(job.get("visible"))
+            obj["ddm_hidden"]=not visible
+            obj.hide_set(not visible)
+            obj.hide_render=not visible
+            if visible:obj.hide_viewport=False
+        else:
+            obj["ddm_group"]=str(job.get("group","")).strip()[:80]
 
 if action=="material":
     import re
-    obj=choose()
+    targets=targeted()
     color=str(job["color"])
     if not re.fullmatch(r"#[a-fA-F0-9]{6}",color):raise ValueError("Use a hex surface color.")
     def unit(key):
@@ -252,15 +379,23 @@ if action=="material":
             raise ValueError("Surface values must be between 0 and 1.")
         return val
     def linear(x):return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
-    mat=principled("DDM · "+obj.name[:45],tuple(linear(int(color[i:i+2],16)/255) for i in (1,3,5)),unit("roughness"),unit("metallic"))
+    mat=principled("DDM · "+targets[0].name[:45],tuple(linear(int(color[i:i+2],16)/255) for i in (1,3,5)),unit("roughness"),unit("metallic"))
+    if job.get("surface")=="glass":
+        shader=next(n for n in mat.node_tree.nodes if n.type=="BSDF_PRINCIPLED")
+        shader.inputs["Alpha"].default_value=unit("opacity")
+        shader.inputs["IOR"].default_value=1.45
+        shader.inputs["Metallic"].default_value=0
+        mat.surface_render_method="BLENDED"
     if job.get("texture"):
         path=Path(job["texture"]).resolve(strict=True)
-        if path.suffix.lower() not in {".png",".jpg",".jpeg",".tga"} or not obj.data.uv_layers:
+        if path.suffix.lower() not in {".png",".jpg",".jpeg",".tga"} or any(not obj.data.uv_layers for obj in targets):
             raise ValueError("A PNG, JPG or TGA map requires existing UVs.")
         image=bpy.data.images.load(str(path),check_existing=True)
         image.pack();texture_input(mat,"Base Color",image)
-    if obj.data.users>1:obj.data=obj.data.copy()
-    obj.data.materials.clear();obj.data.materials.append(mat)
+    for obj in targets:
+        if obj.data.users>1:obj.data=obj.data.copy()
+        obj.data.materials.clear();obj.data.materials.append(mat)
+        for face in obj.data.polygons:face.material_index=0
 
 if action=="adaptive":
     path=Path(job["profile"]).resolve(strict=True)
@@ -292,14 +427,78 @@ if action=="sample":
     from sample_mesh import sample_scene
     sample_scene(objects(),stage)
 
+if action=="body":
+    from body_sections import body_edit
+    result["body"]=body_edit(job,targeted(),objects(),bounds,safe_vector,contacts)
+    result["reviewRequired"]=True
+
+
+def save_module():
+    keep=set(targeted())
+    name=str(job.get("partName","")).strip()[:110]
+    if not name:raise ValueError("Name the component or assembly.")
+    role=str(job.get("role","unknown"))[:80]
+    bpy.ops.file.pack_all()
+    bad=[]
+    for obj in keep:
+        qa=describe(obj,True)["qa"]
+        if any(qa[key] for key in ("invalidCoordinates","invalidUV","unpackedMaps")):bad.append(obj.name)
+    if bad:raise ValueError("Resolve invalid geometry, UVs or texture files before saving: "+", ".join(bad[:5]))
+    preserve=set(keep)
+    for obj in keep:
+        parent=obj.parent
+        while parent:
+            if parent.type=="MESH" and parent not in keep:
+                matrix=obj.matrix_world.copy()
+                obj.parent=None
+                obj.matrix_world=matrix
+                break
+            preserve.add(parent)
+            parent=parent.parent
+        preserve.update(c for c in obj.children if c.type=="EMPTY" and c.name.startswith(("DDM_SOCKET","DDM_ANCHOR","MEMORY_")))
+    for obj in list(bpy.context.scene.objects):
+        if obj not in preserve:bpy.data.objects.remove(obj,do_unlink=True)
+    for obj in keep:
+        obj.hide_viewport=False;obj.hide_render=False;obj.hide_set(False)
+        obj["ddm_hidden"]=False
+    low,high=bounds(keep)
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(stage/"vehicle.blend"),compress=True)
+    source=sorted({str(o.get("ddm_source","")) for o in keep if o.get("ddm_source")})
+    return {"label":name,"role":role,"family":"Local","style":"","dimensions":[round(float(x),4) for x in high-low],
+            "rights":"Locally saved. Verify source reuse rights before sharing.","review":"Local QA checked installed UV and maps.",
+            "sourceNotes":source,"members":len(keep)},low,high
+
+
+def render_module(low,high):
+    scene=bpy.context.scene
+    center=(low+high)*.5
+    extent=max(.1,(high-low).length)
+    camera=bpy.data.objects.new("Preview",bpy.data.cameras.new("Preview"))
+    scene.collection.objects.link(camera)
+    camera.location=center+Vector((1,-1.45,.83)).normalized()*extent*2
+    camera.rotation_euler=(center-camera.location).to_track_quat("-Z","Y").to_euler()
+    camera.data.type="ORTHO";camera.data.ortho_scale=extent*1.1
+    scene.camera=camera
+    scene.render.engine="BLENDER_WORKBENCH"
+    scene.display.shading.light="STUDIO";scene.display.shading.color_type="MATERIAL"
+    scene.display.shading.show_cavity=True
+    scene.render.resolution_x=384;scene.render.resolution_y=256;scene.render.resolution_percentage=100
+    scene.render.image_settings.file_format="PNG"
+    scene.render.filepath=str(stage/"thumbnail.png")
+    bpy.ops.render.render(write_still=True)
+
 def describe(obj,verify=False):
     mesh=obj.data;mesh.calc_loop_triangles()
     lo,hi=bounds([obj])
-    row={"name":obj.name,"triangles":len(mesh.loop_triangles),"faces":len(mesh.polygons),
-         "sizeM":[round(x,4) for x in hi-lo],"materials":[m.name if m else "" for m in mesh.materials],
+    row={"name":obj.name,"id":obj.get("ddm_editor_id"),"parent":obj.parent.name if obj.parent else None,
+         "group":str(obj.get("ddm_group","")),"socket":socket(obj) is not None,
+         "triangles":len(mesh.loop_triangles),"faces":len(mesh.polygons),
+         "sizeM":[round(x,4) for x in hi-lo],"centerM":[round(x,4) for x in (lo+hi)*.5],
+         "materials":[m.name if m else "" for m in mesh.materials],
          "role":str(obj.get("ddm_role") or obj.get("role") or obj.get("component") or "unknown"),
          "source":str(obj.get("ddm_source","")),"review":obj.get("ddm_review"),
-         "hidden":bool(obj.hide_get() or obj.hide_viewport)}
+         "hidden":bool(obj.get("ddm_hidden") or obj.hide_get() or obj.hide_viewport)}
     if verify:
         dep=bpy.context.evaluated_depsgraph_get()
         ev=obj.evaluated_get(dep);data=ev.to_mesh()
@@ -314,22 +513,28 @@ def describe(obj,verify=False):
         finally:ev.to_mesh_clear()
     return row
 
+if action=="savePart":
+    result["savedPart"],lo,hi=save_module()
+    try:render_module(lo,hi)
+    except Exception as exc:texture_notes.append("Thumbnail unavailable: "+str(exc)[:160])
 bpy.context.view_layer.update()
 items=objects()
+seen=set()
+for o in items:
+    ident=o.get("ddm_editor_id")
+    if not ident or ident in seen:o["ddm_editor_id"]=ident=uuid4().hex
+    seen.add(ident)
 if action=="validate" and job.get("selected"):
-    subject=choose()
-    remaining=[o for o in items if o!=subject]
-    dep=bpy.context.evaluated_depsgraph_get()
-    histogram=overlap_by_parts(tree_with_owners([subject],dep),tree_with_owners(remaining,dep)) if remaining else {}
-    result["overlap"]=[{"object":b,"trianglePairs":c} for (_,b),c in sorted(histogram.items(),key=lambda i:-i[1])[:30]]
-    result["overlapScope"]="Selected visual surfaces. Contacts can be intended mounts; this is not a physics collision test."
+    result["overlap"]=contacts(targeted())
+    result["overlapScope"]="Static visual surfaces, sampled on dense meshes. Contacts can be intended mounts."
 summary={"components":[describe(o,action=="validate") for o in items],"operation":action,"result":result,
          "warnings":list(dict.fromkeys(texture_notes))[:16],
          "repairedSourceUVCorners":cleaned_uv}
-if action not in ("validate","sample"):
+if action not in ("validate","sample","savePart"):
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.file.pack_all()
-    bpy.ops.wm.save_as_mainfile(filepath=str(stage/"vehicle.blend"),compress=True)
+    hidden=[o for o in items if o.get("ddm_hidden")]
+    for o in hidden:o.hide_set(False)
     bpy.ops.object.select_all(action="DESELECT")
     for o in items:
         if not o.hide_get() and not o.hide_viewport:
@@ -337,8 +542,15 @@ if action not in ("validate","sample"):
             parent=o.parent
             while parent and not parent.hide_viewport and not parent.hide_get():
                 parent.select_set(True);parent=parent.parent
-    if bpy.ops.export_scene.gltf(filepath=str(stage/"preview.glb"),export_format="GLB",
+    options=dict(
          use_selection=True,export_apply=True,export_attributes=True,export_animations=True,
-         export_cameras=False,export_lights=False)!={"FINISHED"}:
+         export_cameras=False,export_lights=False,export_extras=True)
+    if bpy.ops.export_scene.gltf(filepath=str(stage/"preview.glb"),export_format="GLB",**options)!={"FINISHED"}:
         raise RuntimeError("GLB export failed.")
+    if hidden:
+        for o in hidden:o.select_set(False)
+        if bpy.ops.export_scene.gltf(filepath=str(stage/"export.glb"),export_format="GLB",**options)!={"FINISHED"}:
+            raise RuntimeError("Visible GLB export failed.")
+        for o in hidden:o.hide_set(True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(stage/"vehicle.blend"),compress=True)
 (stage/"scene.json").write_text(json.dumps(summary,ensure_ascii=False,allow_nan=False),encoding="utf8")

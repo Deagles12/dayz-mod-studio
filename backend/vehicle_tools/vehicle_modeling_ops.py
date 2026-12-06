@@ -260,7 +260,7 @@ def woven_material(name, color, size=256, pitch=8, seed=121):
     return material
 
 
-def evaluated_triangles(objects, depsgraph, transform=None):
+def evaluated_triangles(objects, depsgraph, transform=None, triangle_limit=None):
     """Return world triangles and owning object names for a shared BVH."""
     vertices=[]
     triangles=[]
@@ -275,7 +275,9 @@ def evaluated_triangles(objects, depsgraph, transform=None):
             start=len(vertices)
             pose=ev.matrix_world if transform is None else transform(obj,ev.matrix_world)
             vertices.extend(pose@v.co for v in mesh.vertices)
-            for t in mesh.loop_triangles:
+            stride=max(1,math.ceil(len(mesh.loop_triangles)/triangle_limit)) if triangle_limit else 1
+            for index in range(0,len(mesh.loop_triangles),stride):
+                t=mesh.loop_triangles[index]
                 if t.area>1e-10:
                     triangles.append(tuple(start+i for i in t.vertices))
                     owners.append(obj.name)
@@ -284,8 +286,8 @@ def evaluated_triangles(objects, depsgraph, transform=None):
     return vertices,triangles,owners
 
 
-def tree_with_owners(objects,depsgraph,transform=None):
-    vertices,triangles,owners=evaluated_triangles(objects,depsgraph,transform)
+def tree_with_owners(objects,depsgraph,transform=None,triangle_limit=None):
+    vertices,triangles,owners=evaluated_triangles(objects,depsgraph,transform,triangle_limit)
     return BVHTree.FromPolygons(vertices,triangles,all_triangles=True),owners
 
 

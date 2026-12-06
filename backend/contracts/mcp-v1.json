@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "contractVersion": "1.0.0",
-  "studioVersion": "2.4.0",
+  "studioVersion": "3.0.0",
   "mcpProtocolVersion": "2025-06-18",
   "server": {
     "name": "dayz-mod-studio",
-    "version": "2.4.0",
+    "version": "3.0.0",
     "transport": [
       "stdio"
     ],

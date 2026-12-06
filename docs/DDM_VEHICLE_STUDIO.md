@@ -1,34 +1,38 @@
-# DDM Vehicle Studio
+# DDM Vehicle Studio 3.0
 
-DDM Vehicle Studio is the vehicle workspace in the Windows DayZ Mod Studio application. The viewport uses the existing Three.js preview. Blender runs locally in the background and applies typed jobs through the packaged Python sidecar.
+## Запуск на Windows x64
 
-## Start on Windows
+1. Розпакуй ZIP в окрему папку. Запусти **DDM Vehicle Studio.exe**, залишивши **dayz-backend.exe** поруч. Програмі потрібен Microsoft Edge WebView2.
+2. Вибери **Папка** для локальних ревізій. У **Параметрах** перевір Blender, джерела асетів, індекс донорів і VehicleParts. Studio шукає наявні індекси під час першого відкриття папки. Змінні `DAYZ_BLENDER`, `DDM_VEHICLE_ASSETS` та `DDM_VEHICLE_REFERENCES` допомагають знайти перенесені ресурси.
+3. Імпортуй GLB із вбудованими медіа, BLEND або вихідний MLOD P3D. Для MLOD вкажи папку, яка містить `DZObjectBuilder`. Окремий P3D відкриває візуальний LOD. Збірка з каталогу відновлює розміщення проксі з локального маніфесту.
 
-1. Keep the application and `dayz-backend.exe` in the same folder. Launch **DDM Vehicle Studio.exe**. Windows requires the Microsoft Edge WebView2 runtime.
-2. Choose or create a writable **Workspace**. In **Settings**, choose **Blender executable** if Blender was not detected. This build is exercised with Blender 4.5 LTS.
-3. Import a GLB with embedded media, a local BLEND, or a native MLOD P3D. For MLOD, choose the folder that contains the installed `DZObjectBuilder` add-on. Direct MLOD opens one visual LOD. To load cached proxy placements for a catalogue vehicle, also choose the research workspace holding the indexed assembly manifest.
-4. For the library, connect the donor `catalog.json`, the source asset root, and optionally the VehicleParts `manifest.json` beside `VehicleParts_Reviewed.blend`. Paths and media remain local. Catalogue metadata records the local rights, provenance and review notes. Confirm reuse rights with the asset owner before distributing derivatives.
-5. Choose a component. The inspector can show candidate donors ranked by role and dimensions, add one, replace an existing component with a uniform or per-axis fit, or apply bounded scale and translation. **Split loose parts** follows disconnected topology. Review the resulting objects before treating them as physical parts.
-6. Use **Surface** to set base color, roughness and metallic, with an optional PNG, JPG or TGA base-color map on existing UVs. Use **Inspect** to find invalid UVs, degenerate triangles, missing materials and surface contacts with the selected object. Check the cockpit and moving parts visually before using the result in DayZ.
-7. Export to a new **BLEND** or **GLB** file. Use the history arrow to return to the preceding revision. The editable BLEND contains packed media where available. GLB includes the visible assembly. Both outputs reflect the imported or reconstructed visual scene.
+## Редактор і донори
 
-## Review features
+- Клікни по геометрії або рядку дерева. Shift/Ctrl додає або знімає компонент із виділення. Gizmo підтримує рух, обертання й масштаб. Застосуй або відкинь чернетку. Камера перемикається між перспективою й ортографією.
+- **Сховати** і **Показати** зберігаються як ревізії. **Ізолювати** діє лише у viewport. GLB містить видиму збірку. BLEND містить редаговану сцену, включно з прихованими деталями.
+- Вибери кілька отримувачів і приміряй один донор для групової заміни. Габаритна підгонка має рівномірний і поосьовий режими. Дзеркальне розміщення спирається на вибрану сторону донора й вісь X автомобіля. Коли доступні авторські sockets, використовуй **За авторськими кріпленнями**. Socket задається дочірнім Empty з префіксом `DDM_SOCKET` або властивістю `ddm_socket` з 16 числами матриці 4×4 у локальних координатах і порядку рядків.
+- Попередня версія донорської примірки показує габаритні відхилення, контакти й вибірковий замір відстаней. Перевір посадку в 3D перед **Застосувати**. Перевірка щільних мешів використовує вибірку трикутників. Для твердження про точні зазори й хід анімації перевір повну геометрію у Blender.
+- Каталог читає індекси й кеш прев’ю. Фільтруй за категорією, словами зі стилю та сімейства, максимальними XYZ, або підбери донорів за роллю й розмірами. **У бібліотеку** зберігає вибрані компоненти чи збірку в окремий BLEND із прев’ю. Вкажи спільну папку модулів, щоб повторно використовувати їх в інших проєктах.
+- **Матеріали** застосовують непрозору поверхню або скло з регульованою альфою. За наявності UV можна підключити PNG/JPG/TGA. RVMAT у каталозі показано як посилання для огляду. Джерела з невирішеними PAA мають попередження.
+- Стрілки **Undo/Redo** перемикають готові ревізії. Попередню версію можна відкинути до запису в історію. **Скасувати** зупиняє активний локальний Blender або VehicleSeg job, зберігаючи чинну ревізію. Експортуй у новий BLEND чи GLB.
 
-- VehicleSeg v2 gives coarse hints. v5 Dice seed 4276 offers fine proposals. v6 is scoped to the locally supported seat and steering-wheel classes. Set the research workspace and reference root to enable models for which compatible local runtime and weights exist. Inference uses the checkpoint fingerprint and appears in the journal. Review the outputs before assigning semantic labels.
-- Dashboard lattice fitting is experimental. It needs a prepared JSON profile and named reference, liner and shell meshes. Compare pillar and cowl gaps and contacts with moving doors before keeping the revision.
-- The **Commands** tab works with built-in text matching. Optionally type an installed Ollama model name to classify text locally. Supported commands request geometry validation, loose-part split or VehicleSeg. The UI confirms the action before running it.
-- MLOD support is for authored MLOD only. Textures and assembly proxies depend on the local paths and manifests. ODOL inspection uses the existing Model Viewer. Physics, animation clearance over time, DayZ LOD authoring and PBO export are separate validation stages. Current GLB viewport transport is limited to 64 MiB.
+## Body Designer
 
-## Local data and build
+Секційні операції позначено експериментальними. Виділи оболонку й відповідні секції рами. Вкажи напрям уперед (+Y або −Y), межі переходу та величину зміни в метрах. Для арок потрібні координати центра Y/Z і радіус. Спочатку відкрий попередню версію.
 
-The project keeps Blender logs, job inputs, exports and revision metadata under `.ddm-vehicle` in the workspace. Keep that directory with the project to reopen previous work. It can contain paths to your private asset libraries. Copy only exported files that you intend to share.
+Є секційні операції для бази, переднього й заднього звису, даху, ширини та арок. Рухомі кріплення й сусідні жорсткі компоненти переносяться за координатним полем. Межа, що перетинає жорстку деталь, змінює колесо при корекції звису або зачіпає захищені матеріали скла й оптики, блокує операцію. Для заміни знімних передніх і задніх кузовних модулів використовуй звичайну примірку. Автоконвертацію кузовів SUV / Pickup / Hardtop / Soft-top / Open заблоковано до появи перевірених сумісних шаблонів.
 
-Install Node.js, Python with PyInstaller, Rust with the MSVC desktop tooling, and WebView2. From a Windows developer shell:
+## Локальне виконання й перевірки
+
+VehicleSeg v2 і v5 доступні як пропозиції, v6 має пілотну область сидінь і керма. Усі стандартні операції виконуються локально. Текстове керування може використовувати localhost Ollama. Формат GLB у DDM передається блоками по 2 MiB із верхньою межею файла 512 MiB. Фактичне відкриття великих сцен залежить від пам’яті та GPU. Старий окремий переглядач GLB зберігає свою межу. Реальні виходи та журнали лежать у `.ddm-vehicle`.
+
+Для збірки з вихідного коду потрібні Node.js, Python із PyInstaller, Rust/MSVC і WebView2. Для Blender-перевірок застосовано Blender 4.5 LTS.
 
 ```powershell
 npm.cmd ci
 npm.cmd run sidecar
 npm.cmd exec -- tauri build --no-bundle
+python scripts/verify_vehicle_editor.py --blender 'C:/path/to/blender.exe'
 ```
 
-The portable Windows application is the release executable plus its sibling `dayz-backend.exe`. Build with `npm.cmd run desktop` if an NSIS installer is required. To exercise the integration with local test fixtures, run `python scripts/verify_vehicle_studio.py --help`. Keep checkpoint, library, renders, private asset paths and workspace revisions outside Git.
+Пакуй виконуваний файл Tauri і його `dayz-backend.exe`. Зберігай датасети, власні модулі, ваги та робочі папки поза Git.

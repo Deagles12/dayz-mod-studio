@@ -6,7 +6,7 @@ export type Destination = { buildId?: string; date?: string; status?: string; it
 export type Details = { commands: Record<string, string>; publication: Destination; published: Destination; workshopDraft: Destination; workshopItem: string; localBuild: Destination; remoteBuild: Destination; remoteChoice: Destination; sourcesChanged: boolean | null; operations: Operation[]; packageReady: boolean; deployment: boolean; retry: boolean; checks: Check[]; dependencies: string[]; dependencyState: {entry: string; kind: string; order: number; available: boolean; path?: string; error?: string}[]; builds: { name: string; path: string; signed: boolean; tested: boolean; count: number }[]; backups: string[]; logs: string[]; rollback: boolean; tested: boolean }
 export type Project = { root: string; configured: boolean; settings: Settings; details: Details }
 export type RunResult = Details & { currentOperation: Operation }
-export type Message = { event: string; id: number; stage?: number; label?: string | [string, string]; text?: string; value?: unknown }
+export type Message = { event: string; id: number; stage?: number; label?: string | [string, string]; text?: string; value?: unknown; seconds?: number }
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; event?: (message: Message) => void }
 let process: Promise<Child> | undefined
 let sequence = 0
