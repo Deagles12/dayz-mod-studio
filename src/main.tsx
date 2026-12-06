@@ -684,7 +684,7 @@ function App() {
         <span className="brand-mark"><Box size={20} aria-hidden="true"/></span>
         <span className="brand-copy">
           <span className="brand-name">DDM Vehicle Studio</span>
-          <span className="brand-meta">{tr('Версія','Version')} 2.3</span>
+          <span className="brand-meta">{tr('Версія','Version')} 2.4.0</span>
         </span>
       </div>
       <nav className="nav" aria-label={tr('Розділи','Sections')}>
@@ -700,17 +700,17 @@ function App() {
           })}
         </div>)}
       </nav>
-      <div className="sidebar-footer">
+      {!showVehicle && <div className="sidebar-footer">
         <div className="sidebar-status">
           <span className={'dot ' + (busy ? 'active' : ready ? 'good' : project ? 'warn' : '')}/>
           <span>{busy ? tr('Виконується операція','Operation running') : ready ? tr('Середовище готове','Environment ready') : project ? tr('Потрібне налаштування','Setup needed') : tr('Проєкт не вибрано','No project')}</span>
         </div>
-      </div>
+      </div>}
     </aside>
 
     <div className="shell">
       <header className="topbar" data-tauri-drag-region>
-        <Menu className="project-switch" disabled={busy} label={<>
+        {!showVehicle && <Menu className="project-switch" disabled={busy} label={<>
           <span className="context-icon"><FolderOpen size={16} aria-hidden="true"/></span>
           <span className="context-copy">
             <strong className="context-name">{project?nameOf(project.root):tr('Проєкт не вибрано','No project selected')}</strong>
@@ -720,20 +720,20 @@ function App() {
           {close=><>{projectPaths.map(path=><button key={path} role="menuitem" title={path} onClick={()=>{close();void chooseProject(path)}}>
             <Folders size={15}/><span>{nameOf(path)}</span>{path===project?.root&&<span className="dim">•</span>}</button>)}
             <button role="menuitem" onClick={()=>{close();void chooseProject()}}><Plus size={15}/>{tr('Відкрити папку…','Open folder…')}</button></>}
-        </Menu>
-        {project && <Status tone={busy?'active':ready?'good':'warn'} dot>
+        </Menu>}
+        {!showVehicle && project && <Status tone={busy?'active':ready?'good':'warn'} dot>
           {busy?tr('Виконується','Working'):ready?tr('Готово','Ready'):tr('Потрібне налаштування','Setup needed')}
         </Status>}
         <div className="topbar-actions">
-          <button className="icon-button hide-sm" disabled={busy} title={tr('Відкрити папку проєкту','Open project folder')}
+          {!showVehicle && <button className="icon-button hide-sm" disabled={busy} title={tr('Відкрити папку проєкту','Open project folder')}
             aria-label={tr('Відкрити папку проєкту','Open project folder')} data-tip={tr('Відкрити папку','Open folder')}
-            onClick={()=>void chooseProject()}><FolderOpen size={17}/></button>
+            onClick={()=>void chooseProject()}><FolderOpen size={17}/></button>}
           <div className="segments" aria-label={tr('Мова','Language')}>
             <button disabled={projectLoading} aria-pressed={lng==='uk'} onClick={()=>void changePrefs({language:'uk'})}>UA</button>
             <button disabled={projectLoading} aria-pressed={lng==='en'} onClick={()=>void changePrefs({language:'en'})}>EN</button>
           </div>
-          <button className="icon-button hide-sm" aria-pressed={showLog} title={tr('Журнал','Log')} aria-label={tr('Журнал','Log')}
-            data-tip={tr('Журнал операцій','Operation log')} onClick={()=>setShowLog(!showLog)}><Terminal size={17}/></button>
+          {!toolPage && <button className="icon-button hide-sm" aria-pressed={showLog} title={tr('Журнал','Log')} aria-label={tr('Журнал','Log')}
+            data-tip={tr('Журнал операцій','Operation log')} onClick={()=>setShowLog(!showLog)}><Terminal size={17}/></button>}
           {desktop && <div className="window-buttons">
             <button aria-label={tr('Згорнути','Minimize')} title={tr('Згорнути','Minimize')} onClick={()=>void desktop.minimize()}><Minus size={15}/></button>
             <button aria-label={tr('Розмір вікна','Resize window')} title={tr('Розмір вікна','Resize window')} onClick={()=>void desktop.toggleMaximize()}><Square size={13}/></button>
@@ -1305,7 +1305,7 @@ function App() {
         <span className="status-text" aria-live="polite">{showVehicle ? vehicleStatus : showModels ? modelStatus : showTextures ? textureStatus : stageText}</span>
         {!toolPage&&busy&&<progress aria-label={tr('Прогрес операції','Operation progress')} max={5} value={run?.stage??0}/>}
         <span className="spacer"/>
-        {project && <span className="status-text dim">{project.configured ? tr('Проєкт налаштовано','Project configured') : tr('Проєкт не налаштовано','Project not configured')}</span>}
+        {!showVehicle && project && <span className="status-text dim">{project.configured ? tr('Проєкт налаштовано','Project configured') : tr('Проєкт не налаштовано','Project not configured')}</span>}
         {!toolPage && <button className="ghost btn-sm" aria-expanded={showLog} onClick={()=>setShowLog(!showLog)}><Terminal size={15}/>{tr('Деталі','Details')}</button>}
       </footer>
     </div>
