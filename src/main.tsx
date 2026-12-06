@@ -188,7 +188,7 @@ function App() {
       setEntries(text.split(/\r?\n/).filter(Boolean).map(text=>({text,error:isError(text)})))
     }
     if (activate) setPage('overview')
-    setWizard(found.configured ? undefined : 0)
+    setWizard(activate && !found.configured ? 0 : undefined)
     setKeyName(String(found.settings.mod || '').replace(/^@/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48))
     const next = {...preference, projects: [found.root, ...preference.projects.filter(path => path !== found.root)].slice(0, 30)}
     setPrefs(next)
@@ -744,7 +744,7 @@ function App() {
 
       <main className="content">
         <div className="content-inner">
-          <PageHeader eyebrow={pageGroup ? local(pageGroup) : undefined} title={pageTitle}
+          {!showVehicle && <PageHeader eyebrow={pageGroup ? local(pageGroup) : undefined} title={pageTitle}
             description={local(pageDescriptions[page])}
             status={page==='overview' && project ? <Status tone={busy?'active':ready?'good':'warn'} dot>
               {busy?tr('Виконується','Working'):ready?tr('Готово до збірки','Ready to build'):tr('Потрібне налаштування','Setup needed')}
@@ -758,7 +758,7 @@ function App() {
                 <button aria-pressed={prefs.theme==='light'} onClick={()=>void changePrefs({theme:'light'})}>
                   <Sun size={15} aria-hidden="true"/>{tr('Світла','Light')}
                 </button>
-              </div> : undefined}/>
+              </div> : undefined}/>}
 
           {notice && wizard === undefined &&
             <Notice tone={noticeTone} onDismiss={()=>setNotice('')} dismissLabel={tr('Закрити повідомлення','Dismiss message')}>{notice}</Notice>}

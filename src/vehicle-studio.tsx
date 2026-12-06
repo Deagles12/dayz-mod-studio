@@ -261,7 +261,7 @@ export function VehicleStudio({language, onStatus}: {language:Lang;onStatus:(val
           {plan&&<div className="vs-result"><b>{planName(plan.action)}</b><small>{plan.source}</small>
             <button disabled={disabled||!active||!capable||plan.action==='unsupported'||plan.action==='split'&&!part||plan.action==='segment'&&!state?.capability.vehicleSeg[version]}
               onClick={()=>void run(plan.action==='segment'?'sample':plan.action,{version})}>{t('Виконати','Run')}</button></div>}
-          <label>VehicleSeg<select value={version} onChange={e=>setVersion(e.target.value)}><option>v2</option><option>v5</option><option>v6</option></select></label>
+          <label>VehicleSeg<select value={version} onChange={e=>setVersion(e.target.value)}><option value="v2">v2 · {t('великі збірки','coarse assemblies')}</option><option value="v5">v5 · {t('підказки деталей','component hints')}</option><option value="v6">v6 · {t('сидіння та кермо, пілот','seats and steering, pilot')}</option></select></label>
           <button disabled={disabled||!active||!state?.capability.vehicleSeg[version]} onClick={()=>void run('sample',{version})}>{t('Показати семантичні підказки','Show semantic suggestions')}</button>
           {!state?.capability.vehicleSeg[version]&&<p className="vs-muted">{t('Потрібні локальні ваги та сумісне середовище VehicleSeg.','Requires local checkpoint and compatible VehicleSeg runtime.')}</p>}
           {hint&&<><p className="vs-muted">{hint.detail}</p>{hint.suggestions.slice(0,12).map(h=><div className="vs-result" key={h.object}>{h.object}<small>{h.roles.map(x=>x.role+' '+x.score).join(' · ')}</small></div>)}</>}
