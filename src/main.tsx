@@ -13,6 +13,8 @@ import { call, type Details, type Message, type Operation, type Project, type Ru
 import { checks, fields, hints, pages, phases, type Lang, type Page } from './locale'
 import './style.css'
 
+const VehicleStudio = lazy(() => import('./vehicle-studio').then(module => ({ default: module.VehicleStudio })))
+
 const Models = lazy(() => import('./models').then(module => ({ default: module.Models })))
 
 const Textures = lazy(() => import('./textures').then(module => ({ default: module.Textures })))
@@ -122,9 +124,12 @@ async function writeClipboard(text: string) {
 
 function App() {
   const [prefs, setPrefs] = useState(defaultPrefs)
-  const [page, setPage] = useState<Page>(() => pages.find(([key]) => key === previewParams?.get('page'))?.[0] ?? 'overview')
-  const [mediaTool, setMediaTool] = useState<'models' | 'textures'>('models')
+  const [page, setPage] = useState<Page>(() => pages.find(([key]) => key === previewParams?.get('page'))?.[0] ?? 'media')
+  const [mediaTool, setMediaTool] = useState<'models' | 'textures' | 'vehicle'>('vehicle')
   const toolPage = page === 'media'
+  const showVehicle = toolPage && mediaTool === 'vehicle'
+  const [vehicleVisited, setVehicleVisited] = useState(false)
+  const [vehicleStatus, setVehicleStatus] = useState('')
   const showModels = toolPage && mediaTool === 'models'
   const showTextures = toolPage && mediaTool === 'textures'
   const [modelsVisited, setModelsVisited] = useState(false)
@@ -132,9 +137,10 @@ function App() {
   const [texturesVisited, setTexturesVisited] = useState(false)
   const [textureStatus, setTextureStatus] = useState('')
   useEffect(() => {
+    if (showVehicle) setVehicleVisited(true)
     if (showModels) setModelsVisited(true)
     if (showTextures) setTexturesVisited(true)
-  }, [showModels, showTextures])
+  }, [showVehicle, showModels, showTextures])
   const [project, setProject] = useState<Project>()
   const [settings, setSettings] = useState<Settings>({})
   const [operationBusy, setBusy] = useState(false)
@@ -677,7 +683,7 @@ function App() {
       <div className="sidebar-brand">
         <span className="brand-mark"><Box size={20} aria-hidden="true"/></span>
         <span className="brand-copy">
-          <span className="brand-name">DayZ Mod Studio</span>
+          <span className="brand-name">DDM Vehicle Studio</span>
           <span className="brand-meta">{tr('Версія','Version')} 2.3</span>
         </span>
       </div>
@@ -785,8 +791,14 @@ function App() {
                 <button onClick={()=>setPage('media')}><Image size={16}/>{tr('Моделі й текстури','Models and textures')}</button></>}/>}
 
           {toolPage && <div className="media-tools" role="group" aria-label={tr('Інструменти конвертації','Conversion tools')}>
+            <button aria-pressed={showVehicle} onClick={()=>setMediaTool('vehicle')}><Layers size={16}/>DDM Vehicle Studio</button>
             <button aria-pressed={showModels} onClick={()=>setMediaTool('models')}><Box size={16}/>{tr('3D-моделі','3D models')}</button>
             <button aria-pressed={showTextures} onClick={()=>setMediaTool('textures')}><Image size={16}/>{tr('Конвертація текстур','Texture conversion')}</button>
+          </div>}
+          {(vehicleVisited || showVehicle) && <div hidden={!showVehicle}>
+            <Suspense fallback={<p role="status" className="muted">{tr('Відкриваю майстерню…','Opening vehicle studio…')}</p>}>
+              <VehicleStudio language={lng} onStatus={setVehicleStatus}/>
+            </Suspense>
           </div>}
           {(modelsVisited || showModels) && <div hidden={!showModels}>
             <Suspense fallback={<p role="status" className="muted">{tr('Завантажую перегляд…', 'Loading preview…')}</p>}>
@@ -1290,7 +1302,7 @@ function App() {
       {!toolPage && <LogDrawer open={showLog} toggle={()=>setShowLog(false)} entries={entries} logs={project?.details.logs||[]} busy={busy} read={path=>void readLog(path)} tr={tr}/>}
 
       <footer className="statusbar">
-        <span className="status-text" aria-live="polite">{showModels ? modelStatus : showTextures ? textureStatus : stageText}</span>
+        <span className="status-text" aria-live="polite">{showVehicle ? vehicleStatus : showModels ? modelStatus : showTextures ? textureStatus : stageText}</span>
         {!toolPage&&busy&&<progress aria-label={tr('Прогрес операції','Operation progress')} max={5} value={run?.stage??0}/>}
         <span className="spacer"/>
         {project && <span className="status-text dim">{project.configured ? tr('Проєкт налаштовано','Project configured') : tr('Проєкт не налаштовано','Project not configured')}</span>}

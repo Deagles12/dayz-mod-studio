@@ -2,6 +2,8 @@
 
 <p align="center">Збірка й тестування модів DayZ, перегляд P3D та конвертація моделей і текстур.</p>
 
+Робоча область **DDM Vehicle Studio** відкриває GLB, BLEND і вихідні MLOD, підключає локальні каталоги донорів і зберігає редаговані збірки. [Інструкція зі встановлення й роботи](docs/DDM_VEHICLE_STUDIO.md).
+
 <p align="center">
   <a href="https://github.com/Deagles12/dayz-mod-studio/releases/latest">
     <img src="assets/download-latest.svg" alt="Завантажити останній реліз DayZ Mod Studio для Windows x64">

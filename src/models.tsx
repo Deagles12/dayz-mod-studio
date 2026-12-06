@@ -52,7 +52,7 @@ async function loadPreview(data: string | P3dLod) {
   return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x8babc4, side: THREE.DoubleSide }))
 }
 
-function Preview({ data, fallback }: { data: string | P3dLod; fallback: string }) {
+export function Preview({ data, fallback }: { data: string | P3dLod; fallback: string }) {
   const mount = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {

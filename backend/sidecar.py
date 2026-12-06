@@ -647,6 +647,9 @@ def operate(root, request, emit, report_only=False):
 
 def dispatch(request, emit):
     command = request['command']
+    if command.startswith('vehicle'):
+        from vehicle_studio import dispatch as vehicle_dispatch
+        return vehicle_dispatch(request, emit)
     if command == 'exportFolder':
         return str(output_folder(request['kind'], request.get('path')))
     if command == 'convertTextures':
