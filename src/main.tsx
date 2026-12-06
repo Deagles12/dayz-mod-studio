@@ -13,6 +13,8 @@ import { call, type Details, type Message, type Operation, type Project, type Ru
 import { checks, fields, hints, pages, phases, type Lang, type Page } from './locale'
 import './style.css'
 
+const VehicleStudio = lazy(() => import('./vehicle-studio').then(module => ({ default: module.VehicleStudio })))
+
 const Models = lazy(() => import('./models').then(module => ({ default: module.Models })))
 
 const Textures = lazy(() => import('./textures').then(module => ({ default: module.Textures })))
@@ -122,9 +124,12 @@ async function writeClipboard(text: string) {
 
 function App() {
   const [prefs, setPrefs] = useState(defaultPrefs)
-  const [page, setPage] = useState<Page>(() => pages.find(([key]) => key === previewParams?.get('page'))?.[0] ?? 'overview')
-  const [mediaTool, setMediaTool] = useState<'models' | 'textures'>('models')
+  const [page, setPage] = useState<Page>(() => pages.find(([key]) => key === previewParams?.get('page'))?.[0] ?? 'media')
+  const [mediaTool, setMediaTool] = useState<'models' | 'textures' | 'vehicle'>('vehicle')
   const toolPage = page === 'media'
+  const showVehicle = toolPage && mediaTool === 'vehicle'
+  const [vehicleVisited, setVehicleVisited] = useState(false)
+  const [vehicleStatus, setVehicleStatus] = useState('')
   const showModels = toolPage && mediaTool === 'models'
   const showTextures = toolPage && mediaTool === 'textures'
   const [modelsVisited, setModelsVisited] = useState(false)
@@ -132,9 +137,10 @@ function App() {
   const [texturesVisited, setTexturesVisited] = useState(false)
   const [textureStatus, setTextureStatus] = useState('')
   useEffect(() => {
+    if (showVehicle) setVehicleVisited(true)
     if (showModels) setModelsVisited(true)
     if (showTextures) setTexturesVisited(true)
-  }, [showModels, showTextures])
+  }, [showVehicle, showModels, showTextures])
   const [project, setProject] = useState<Project>()
   const [settings, setSettings] = useState<Settings>({})
   const [operationBusy, setBusy] = useState(false)
@@ -182,7 +188,7 @@ function App() {
       setEntries(text.split(/\r?\n/).filter(Boolean).map(text=>({text,error:isError(text)})))
     }
     if (activate) setPage('overview')
-    setWizard(found.configured ? undefined : 0)
+    setWizard(activate && !found.configured ? 0 : undefined)
     setKeyName(String(found.settings.mod || '').replace(/^@/, '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48))
     const next = {...preference, projects: [found.root, ...preference.projects.filter(path => path !== found.root)].slice(0, 30)}
     setPrefs(next)
@@ -677,8 +683,8 @@ function App() {
       <div className="sidebar-brand">
         <span className="brand-mark"><Box size={20} aria-hidden="true"/></span>
         <span className="brand-copy">
-          <span className="brand-name">DayZ Mod Studio</span>
-          <span className="brand-meta">{tr('Версія','Version')} 2.3</span>
+          <span className="brand-name">DDM Vehicle Studio</span>
+          <span className="brand-meta">{tr('Версія','Version')} 2.4.0</span>
         </span>
       </div>
       <nav className="nav" aria-label={tr('Розділи','Sections')}>
@@ -694,17 +700,17 @@ function App() {
           })}
         </div>)}
       </nav>
-      <div className="sidebar-footer">
+      {!showVehicle && <div className="sidebar-footer">
         <div className="sidebar-status">
           <span className={'dot ' + (busy ? 'active' : ready ? 'good' : project ? 'warn' : '')}/>
           <span>{busy ? tr('Виконується операція','Operation running') : ready ? tr('Середовище готове','Environment ready') : project ? tr('Потрібне налаштування','Setup needed') : tr('Проєкт не вибрано','No project')}</span>
         </div>
-      </div>
+      </div>}
     </aside>
 
     <div className="shell">
       <header className="topbar" data-tauri-drag-region>
-        <Menu className="project-switch" disabled={busy} label={<>
+        {!showVehicle && <Menu className="project-switch" disabled={busy} label={<>
           <span className="context-icon"><FolderOpen size={16} aria-hidden="true"/></span>
           <span className="context-copy">
             <strong className="context-name">{project?nameOf(project.root):tr('Проєкт не вибрано','No project selected')}</strong>
@@ -714,20 +720,20 @@ function App() {
           {close=><>{projectPaths.map(path=><button key={path} role="menuitem" title={path} onClick={()=>{close();void chooseProject(path)}}>
             <Folders size={15}/><span>{nameOf(path)}</span>{path===project?.root&&<span className="dim">•</span>}</button>)}
             <button role="menuitem" onClick={()=>{close();void chooseProject()}}><Plus size={15}/>{tr('Відкрити папку…','Open folder…')}</button></>}
-        </Menu>
-        {project && <Status tone={busy?'active':ready?'good':'warn'} dot>
+        </Menu>}
+        {!showVehicle && project && <Status tone={busy?'active':ready?'good':'warn'} dot>
           {busy?tr('Виконується','Working'):ready?tr('Готово','Ready'):tr('Потрібне налаштування','Setup needed')}
         </Status>}
         <div className="topbar-actions">
-          <button className="icon-button hide-sm" disabled={busy} title={tr('Відкрити папку проєкту','Open project folder')}
+          {!showVehicle && <button className="icon-button hide-sm" disabled={busy} title={tr('Відкрити папку проєкту','Open project folder')}
             aria-label={tr('Відкрити папку проєкту','Open project folder')} data-tip={tr('Відкрити папку','Open folder')}
-            onClick={()=>void chooseProject()}><FolderOpen size={17}/></button>
+            onClick={()=>void chooseProject()}><FolderOpen size={17}/></button>}
           <div className="segments" aria-label={tr('Мова','Language')}>
             <button disabled={projectLoading} aria-pressed={lng==='uk'} onClick={()=>void changePrefs({language:'uk'})}>UA</button>
             <button disabled={projectLoading} aria-pressed={lng==='en'} onClick={()=>void changePrefs({language:'en'})}>EN</button>
           </div>
-          <button className="icon-button hide-sm" aria-pressed={showLog} title={tr('Журнал','Log')} aria-label={tr('Журнал','Log')}
-            data-tip={tr('Журнал операцій','Operation log')} onClick={()=>setShowLog(!showLog)}><Terminal size={17}/></button>
+          {!toolPage && <button className="icon-button hide-sm" aria-pressed={showLog} title={tr('Журнал','Log')} aria-label={tr('Журнал','Log')}
+            data-tip={tr('Журнал операцій','Operation log')} onClick={()=>setShowLog(!showLog)}><Terminal size={17}/></button>}
           {desktop && <div className="window-buttons">
             <button aria-label={tr('Згорнути','Minimize')} title={tr('Згорнути','Minimize')} onClick={()=>void desktop.minimize()}><Minus size={15}/></button>
             <button aria-label={tr('Розмір вікна','Resize window')} title={tr('Розмір вікна','Resize window')} onClick={()=>void desktop.toggleMaximize()}><Square size={13}/></button>
@@ -738,7 +744,7 @@ function App() {
 
       <main className="content">
         <div className="content-inner">
-          <PageHeader eyebrow={pageGroup ? local(pageGroup) : undefined} title={pageTitle}
+          {!showVehicle && <PageHeader eyebrow={pageGroup ? local(pageGroup) : undefined} title={pageTitle}
             description={local(pageDescriptions[page])}
             status={page==='overview' && project ? <Status tone={busy?'active':ready?'good':'warn'} dot>
               {busy?tr('Виконується','Working'):ready?tr('Готово до збірки','Ready to build'):tr('Потрібне налаштування','Setup needed')}
@@ -752,7 +758,7 @@ function App() {
                 <button aria-pressed={prefs.theme==='light'} onClick={()=>void changePrefs({theme:'light'})}>
                   <Sun size={15} aria-hidden="true"/>{tr('Світла','Light')}
                 </button>
-              </div> : undefined}/>
+              </div> : undefined}/>}
 
           {notice && wizard === undefined &&
             <Notice tone={noticeTone} onDismiss={()=>setNotice('')} dismissLabel={tr('Закрити повідомлення','Dismiss message')}>{notice}</Notice>}
@@ -785,8 +791,14 @@ function App() {
                 <button onClick={()=>setPage('media')}><Image size={16}/>{tr('Моделі й текстури','Models and textures')}</button></>}/>}
 
           {toolPage && <div className="media-tools" role="group" aria-label={tr('Інструменти конвертації','Conversion tools')}>
+            <button aria-pressed={showVehicle} onClick={()=>setMediaTool('vehicle')}><Layers size={16}/>DDM Vehicle Studio</button>
             <button aria-pressed={showModels} onClick={()=>setMediaTool('models')}><Box size={16}/>{tr('3D-моделі','3D models')}</button>
             <button aria-pressed={showTextures} onClick={()=>setMediaTool('textures')}><Image size={16}/>{tr('Конвертація текстур','Texture conversion')}</button>
+          </div>}
+          {(vehicleVisited || showVehicle) && <div hidden={!showVehicle}>
+            <Suspense fallback={<p role="status" className="muted">{tr('Відкриваю майстерню…','Opening vehicle studio…')}</p>}>
+              <VehicleStudio language={lng} onStatus={setVehicleStatus}/>
+            </Suspense>
           </div>}
           {(modelsVisited || showModels) && <div hidden={!showModels}>
             <Suspense fallback={<p role="status" className="muted">{tr('Завантажую перегляд…', 'Loading preview…')}</p>}>
@@ -1290,10 +1302,10 @@ function App() {
       {!toolPage && <LogDrawer open={showLog} toggle={()=>setShowLog(false)} entries={entries} logs={project?.details.logs||[]} busy={busy} read={path=>void readLog(path)} tr={tr}/>}
 
       <footer className="statusbar">
-        <span className="status-text" aria-live="polite">{showModels ? modelStatus : showTextures ? textureStatus : stageText}</span>
+        <span className="status-text" aria-live="polite">{showVehicle ? vehicleStatus : showModels ? modelStatus : showTextures ? textureStatus : stageText}</span>
         {!toolPage&&busy&&<progress aria-label={tr('Прогрес операції','Operation progress')} max={5} value={run?.stage??0}/>}
         <span className="spacer"/>
-        {project && <span className="status-text dim">{project.configured ? tr('Проєкт налаштовано','Project configured') : tr('Проєкт не налаштовано','Project not configured')}</span>}
+        {!showVehicle && project && <span className="status-text dim">{project.configured ? tr('Проєкт налаштовано','Project configured') : tr('Проєкт не налаштовано','Project not configured')}</span>}
         {!toolPage && <button className="ghost btn-sm" aria-expanded={showLog} onClick={()=>setShowLog(!showLog)}><Terminal size={15}/>{tr('Деталі','Details')}</button>}
       </footer>
     </div>
